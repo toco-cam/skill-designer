@@ -258,21 +258,12 @@ function renderInspector() {
     const list = htmlElement('ul', 'connected-list');
     for (const edge of connected) {
       const isOutgoing = edge.from === node.id;
-      const source = getNode(edge.from);
       const other = getNode(isOutgoing ? edge.to : edge.from);
       const row = htmlElement('li');
       row.append(
         htmlElement('span', '', isOutgoing ? (edge.label || 'Next') : 'From'),
         htmlElement('strong', '', other?.label ?? 'Missing step'),
       );
-      const removeConnection = htmlElement('button', 'connection-remove', 'Remove');
-      removeConnection.type = 'button';
-      removeConnection.dataset.deleteConnection = edge.id;
-      removeConnection.setAttribute(
-        'aria-label',
-        `Remove connection from ${source?.label ?? edge.from} to ${getNode(edge.to)?.label ?? edge.to}`,
-      );
-      row.append(removeConnection);
       list.append(row);
     }
     fields.append(list);
@@ -761,17 +752,6 @@ inspector.addEventListener('change', (event) => {
 });
 
 inspector.addEventListener('click', (event) => {
-  const connectionButton = event.target.closest('[data-delete-connection]');
-  if (connectionButton) {
-    project.connections = project.connections.filter(
-      (connection) => connection.id !== connectionButton.dataset.deleteConnection,
-    );
-    persistProject();
-    render();
-    setStatus('Connection removed.');
-    return;
-  }
-
   const deleteButton = event.target.closest('[data-delete-node]');
   if (deleteButton) deleteNode(deleteButton.dataset.deleteNode);
 });
