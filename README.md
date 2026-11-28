@@ -30,6 +30,15 @@ npm install
 npm test
 ```
 
+Run the browser acceptance tests with:
+
+```bash
+npx playwright install chromium
+npm run test:browser
+```
+
+The browser suite starts a local server on port 4173 and requires Python 3.
+
 
 ## Development Process
 
