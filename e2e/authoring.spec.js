@@ -70,11 +70,13 @@ test('steps can be moved, retyped, connected and deleted with their connections'
   await expect(step(page, 'decision', 'Work')).toBeVisible();
   await connect(page, 'start', 'Start', 'decision', 'Work');
   await connect(page, 'decision', 'Work', 'end', 'Finish');
-  await expect(page.getByRole('button', { name: 'Remove connection from Work to Finish' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Finish' })).toBeVisible();
   await page.getByRole('button', { name: 'Delete step' }).click();
   await expect(step(page, 'decision', 'Work')).toHaveCount(0);
   await step(page, 'start', 'Start').click();
-  await expect(page.getByRole('button', { name: 'Remove connection from Start to Work' })).toHaveCount(0);
+  await expect(page.getByRole('listitem').filter({ hasText: 'Work' })).toHaveCount(0);
+  await step(page, 'end', 'Finish').click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Work' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Export skill' })).toBeEnabled();
 });
 
@@ -90,7 +92,7 @@ test('keyboard shortcuts author, navigate, connect, retype and remove steps', as
   await page.keyboard.press('ArrowLeft');
   await expect(step(page, 'end', 'Finish')).toBeFocused();
   await page.keyboard.press('c');
-  await expect(page.getByRole('button', { name: 'Remove connection from Action 1 to Finish' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Finish' })).toBeVisible();
   await step(page, 'decision', 'Action 1').focus();
   await page.keyboard.press('Delete');
   await expect(step(page, 'decision', 'Action 1')).toHaveCount(0);
@@ -99,6 +101,11 @@ test('keyboard shortcuts author, navigate, connect, retype and remove steps', as
 test('decision outcomes and loop exits control executable export', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Skill name').fill('Review flow');
+  await step(page, 'start', 'Start').click();
+  await page.getByRole('button', { name: 'Delete step' }).click();
+  await page.getByRole('button', { name: '+ Action' }).click();
+  await page.getByLabel('Step name').fill('Start');
+  await page.getByLabel('Step type').selectOption('start');
   await page.getByRole('button', { name: '+ Action' }).click();
   await page.getByLabel('Step name').fill('Retry');
   await page.getByLabel('Instructions').fill('Improve the work.');
@@ -106,8 +113,6 @@ test('decision outcomes and loop exits control executable export', async ({ page
   await page.getByLabel('Step name').fill('Ready?');
   await page.getByLabel('Decision prompt').fill('Check the work.');
 
-  await step(page, 'start', 'Start').click();
-  await page.getByRole('button', { name: 'Remove connection from Start to Finish' }).click();
   await connect(page, 'start', 'Start', 'decision', 'Ready?');
   await connect(page, 'decision', 'Ready?', 'action', 'Retry');
   await connect(page, 'action', 'Retry', 'decision', 'Ready?');
