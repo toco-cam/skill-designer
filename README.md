@@ -7,6 +7,10 @@
 
 ### Notes
 
+#### Adjustment
+Redo the modelling logic. A new skill is always started with a start element (Oval/circel) it can not be removed, only renamed. from the the user can add actions or decisions. all new elements are automatically connected. 
+
+
 #### Adjustments
 New glossary term element which can be an acition, a decision or a start / end element. Use shapes typical for decision tree digramms. I think Oval for start / end, diamond for decision and box for action. The diagram always is top down and autolayouted. The user should have a flow. Define start, than action or decision. if a decision allow serveral actions as results. from an action it is possible to draw a loop to an action or decision. The term connection is not needed.
 
