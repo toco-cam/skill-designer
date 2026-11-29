@@ -81,15 +81,31 @@ function renderConnections(maxX, maxY) {
   connectionsSvg.setAttribute('height', String(maxY));
   connectionsSvg.replaceChildren();
 
+  const outgoing = new Map(project.nodes.map((node) => [
+    node.id,
+    project.connections.filter((connection) => connection.from === node.id),
+  ]));
   let loopIndex = 0;
   for (const connection of project.connections) {
     const source = getNode(connection.from);
     const target = getNode(connection.to);
     if (!source || !target) continue;
 
-    const startX = source.position.x + 107;
-    const startY = source.position.y + 106;
-    const endX = target.position.x + 107;
+    const sourceCard = nodesLayer.querySelector(`[data-node-id="${CSS.escape(source.id)}"]`);
+    const targetCard = nodesLayer.querySelector(`[data-node-id="${CSS.escape(target.id)}"]`);
+    if (!sourceCard || !targetCard) continue;
+    const sourceOutcomes = outgoing.get(source.id);
+    const outcomeIndex = sourceOutcomes.findIndex(({ id }) => id === connection.id);
+    const outcomePosition = (outcomeIndex + 1) / (sourceOutcomes.length + 1);
+    const sourceX = source.type === 'decision'
+      ? sourceCard.offsetWidth * outcomePosition
+      : sourceCard.offsetWidth / 2;
+    const sourceY = source.type === 'decision'
+      ? sourceCard.offsetHeight * (0.5 + Math.min(outcomePosition, 1 - outcomePosition))
+      : sourceCard.offsetHeight;
+    const startX = source.position.x + sourceX;
+    const startY = source.position.y + sourceY;
+    const endX = target.position.x + targetCard.offsetWidth / 2;
     const endY = target.position.y;
     let pathData;
     const isLoop = target.position.y <= source.position.y;
@@ -97,13 +113,23 @@ function renderConnections(maxX, maxY) {
     let labelY = (startY + endY) / 2 - 7;
 
     if (isLoop) {
-      const outsideX = Math.max(...project.nodes.map((node) => node.position.x + 214)) + 40 + loopIndex * 25;
+      const outsideX = Math.max(...project.nodes.map((node) => {
+        const card = nodesLayer.querySelector(`[data-node-id="${CSS.escape(node.id)}"]`);
+        return node.position.x + (card?.offsetWidth ?? 0);
+      })) + 40 + loopIndex * 25;
       loopIndex += 1;
       const sourceY = startY + 20;
       const targetY = endY - 20;
       pathData = `M ${startX} ${startY} V ${sourceY} H ${outsideX} V ${targetY} H ${endX} V ${endY}`;
       labelX = outsideX;
       labelY = (sourceY + targetY) / 2;
+    } else if (source.type === 'decision' && target.position.x > source.position.x) {
+      const clearanceY = source.position.y + sourceCard.offsetHeight + 12;
+      const routeX = source.position.x + sourceCard.offsetWidth + 20;
+      const targetApproachY = endY - 20;
+      pathData = `M ${startX} ${startY} V ${clearanceY} H ${routeX} V ${targetApproachY} H ${endX} V ${endY}`;
+      labelX = routeX;
+      labelY = (clearanceY + targetApproachY) / 2;
     } else {
       const bendY = (startY + endY) / 2;
       pathData = `M ${startX} ${startY} C ${startX} ${bendY}, ${endX} ${bendY}, ${endX} ${endY}`;
@@ -112,6 +138,8 @@ function renderConnections(maxX, maxY) {
     const path = document.createElementNS(svgNamespace, 'path');
     path.setAttribute('d', pathData);
     path.setAttribute('class', `edge-path${isLoop ? ' is-loop' : ''}`);
+    path.dataset.from = connection.from;
+    path.dataset.to = connection.to;
     path.setAttribute('marker-end', 'url(#arrowhead)');
     connectionsSvg.append(path);
 
@@ -143,11 +171,6 @@ function renderConnections(maxX, maxY) {
 
 function renderCanvas() {
   const focusedNodeId = document.activeElement?.dataset?.nodeId;
-  const maxX = Math.max(700, ...project.nodes.map((node) => node.position.x + 280 + project.connections.length * 25));
-  const maxY = Math.max(470, ...project.nodes.map((node) => node.position.y + 145));
-  canvas.style.width = `${maxX}px`;
-  canvas.style.height = `${maxY}px`;
-  renderConnections(maxX, maxY);
   nodesLayer.replaceChildren();
   for (const node of project.nodes) {
     const card = htmlElement('button', 'node-card');
@@ -171,6 +194,17 @@ function renderCanvas() {
     }
     nodesLayer.append(card);
   }
+
+  const cards = [...nodesLayer.querySelectorAll('.node-card')];
+  const maxX = Math.max(740, ...cards.map((card) => (
+    Number.parseFloat(card.style.left) + card.offsetWidth + 40 + project.connections.length * 25
+  )));
+  const maxY = Math.max(470, ...cards.map((card) => (
+    Number.parseFloat(card.style.top) + card.offsetHeight + 55
+  )));
+  canvas.style.width = `${maxX}px`;
+  canvas.style.height = `${maxY}px`;
+  renderConnections(maxX, maxY);
 
   $('#node-count').textContent = `${project.nodes.length} ${project.nodes.length === 1 ? 'Element' : 'Elements'}`;
   $('#empty-hint').hidden = project.nodes.length !== 0;

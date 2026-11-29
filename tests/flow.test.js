@@ -77,6 +77,29 @@ describe('automatic layout', () => {
     expect(project.nodes.filter(({ id }) => id === 'finish')).toHaveLength(1);
   });
 
+  it('moves a rejoining successor out of the direct branch corridor', () => {
+    const project = createProject();
+    project.nodes[1].type = 'decision';
+    project.nodes.push(
+      createNode('action', 'First branch', undefined, 'first-branch'),
+      createNode('action', 'Shared successor', undefined, 'shared'),
+    );
+    project.connections = [
+      createConnection('start', 'action'),
+      createConnection('action', 'first-branch', 'work'),
+      createConnection('first-branch', 'shared'),
+      createConnection('action', 'shared', 'skip'),
+      createConnection('shared', 'finish'),
+    ];
+
+    layoutProject(project);
+
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+    expect(positions.shared.y).toBeGreaterThan(positions['first-branch'].y);
+    expect(positions.shared.x).not.toBe(positions['first-branch'].x);
+    expect(positions.finish.x).toBe(positions.shared.x);
+  });
+
   it('keeps Decision outcomes in their saved left-to-right order', () => {
     const project = createProject();
     project.nodes[1].type = 'decision';

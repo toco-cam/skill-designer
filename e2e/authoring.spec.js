@@ -1,4 +1,44 @@
 import { test, expect } from '@playwright/test';
+import { createConnection, createNode, createProject } from '../src/flow.js';
+
+const storageKey = 'skill-designer.active-project.v1';
+
+async function loadProject(page, project) {
+  await page.addInitScript(({ key, value }) => localStorage.setItem(key, value), {
+    key: storageKey,
+    value: JSON.stringify(project),
+  });
+  await page.goto('/');
+}
+
+function decisionFlow(outcomes, extraNodes = [], extraConnections = []) {
+  const start = createNode('start', 'Start', undefined, 'start');
+  const decision = createNode('decision', 'Choose a route', undefined, 'choice');
+  const finish = createNode('end', 'Finish', undefined, 'finish');
+  decision.details.prompt = 'Choose the next step.';
+  return {
+    ...createProject(),
+    nodes: [start, decision, ...extraNodes, finish],
+    connections: [
+      createConnection('start', 'choice'),
+      ...outcomes.map(([to, label], index) => createConnection(
+        'choice',
+        to,
+        label,
+        `outcome-${index + 1}`,
+      )),
+      ...extraConnections,
+    ],
+  };
+}
+
+async function screenStart(path) {
+  return path.evaluate((element) => {
+    const point = element.getPointAtLength(0);
+    const screenPoint = new DOMPoint(point.x, point.y).matrixTransform(element.getScreenCTM());
+    return { x: screenPoint.x, y: screenPoint.y };
+  });
+}
 
 test('Elements use their semantic shapes', async ({ page }) => {
   await page.goto('/');
@@ -224,6 +264,81 @@ test('Loop paths use separate dashed routes outside the Elements', async ({ page
   expect(first.x + first.width).toBeGreaterThan(rightEdge);
   expect(second.x + second.width).toBeGreaterThan(first.x + first.width);
   expect(first.height).toBeGreaterThan(0);
+});
+
+test('a direct branch to a rejoining Element does not cross the other branch', async ({ page }) => {
+  const first = createNode('action', 'First branch', undefined, 'first');
+  first.details.instructions = 'Perform the first branch.';
+  const shared = createNode('action', 'Shared successor', undefined, 'shared');
+  shared.details.instructions = 'Continue after either branch.';
+  const project = decisionFlow(
+    [['first', 'work'], ['shared', 'skip']],
+    [first, shared],
+    [
+      createConnection('first', 'shared'),
+      createConnection('shared', 'finish'),
+    ],
+  );
+  await loadProject(page, project);
+
+  const firstCard = await page.locator('[data-node-id="first"]').boundingBox();
+  const sharedCard = await page.locator('[data-node-id="shared"]').boundingBox();
+  expect(sharedCard.x).not.toBe(firstCard.x);
+
+  const crossesFirstBranch = await page.locator(
+    'svg .edge-path[data-from="choice"][data-to="shared"]',
+  ).evaluate((path) => {
+    const card = document.querySelector('[data-node-id="first"]').getBoundingClientRect();
+    const matrix = path.getScreenCTM();
+    const length = path.getTotalLength();
+    return Array.from({ length: 41 }, (_, index) => {
+      const point = path.getPointAtLength(length * index / 40);
+      return new DOMPoint(point.x, point.y).matrixTransform(matrix);
+    }).some((point) => point.x >= card.left && point.x <= card.right
+      && point.y >= card.top && point.y <= card.bottom);
+  });
+  expect(crossesFirstBranch).toBe(false);
+});
+
+test('reordering a self-loop outcome changes its visual branch order', async ({ page }) => {
+  const project = decisionFlow([['choice', 'repeat'], ['finish', 'done']]);
+  await loadProject(page, project);
+  const loop = page.locator('svg .edge-path[data-from="choice"][data-to="choice"]');
+  const exit = page.locator('svg .edge-path[data-from="choice"][data-to="finish"]');
+  const loopBefore = await screenStart(loop);
+  const exitBefore = await screenStart(exit);
+  expect(loopBefore.x).toBeLessThan(exitBefore.x);
+
+  await page.locator('[data-node-id="choice"]').click();
+  await page.getByRole('button', { name: 'Move outcome 2 left' }).click();
+
+  const loopAfter = await screenStart(loop);
+  const exitAfter = await screenStart(exit);
+  expect(loopAfter.x).toBeGreaterThan(exitAfter.x);
+});
+
+test('Decision connectors follow the rendered height of a tall node', async ({ page }) => {
+  const work = createNode('action', 'First branch', undefined, 'first');
+  work.details.instructions = 'Perform the first branch.';
+  const project = decisionFlow(
+    [['first', 'work'], ['finish', 'finish']],
+    [work],
+    [
+      createConnection('first', 'finish'),
+    ],
+  );
+  const decision = project.nodes.find(({ id }) => id === 'choice');
+  decision.label = 'A decision with a deliberately long title that wraps onto several lines';
+  decision.details.prompt = 'A long prompt that explains the full decision context and makes the rendered diamond taller than its minimum height.';
+  await loadProject(page, project);
+
+  const card = await page.locator('[data-node-id="choice"]').boundingBox();
+  expect(card.height).toBeGreaterThan(106);
+  const start = await screenStart(page.locator(
+    'svg .edge-path[data-from="choice"][data-to="first"]',
+  ));
+  expect(start.x).toBeCloseTo(card.x + card.width / 3, 0);
+  expect(start.y).toBeCloseTo(card.y + card.height * 5 / 6, 0);
 });
 
 test('decision outcomes and loop exits control executable export', async ({ page }) => {

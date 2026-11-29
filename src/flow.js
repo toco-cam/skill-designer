@@ -373,6 +373,15 @@ export function layoutProject(project) {
   const incomingCount = new Map(project.nodes.map((node) => [node.id, 0]));
   let nextLane = 0;
 
+  function moveLane(nodeId, fromLane, toLane, moved = new Set()) {
+    if (moved.has(nodeId) || lanes.get(nodeId) !== fromLane) return;
+    moved.add(nodeId);
+    lanes.set(nodeId, toLane);
+    for (const target of forward.get(nodeId)) {
+      moveLane(target, fromLane, toLane, moved);
+    }
+  }
+
   function visit(nodeId, lane) {
     state.set(nodeId, 'visiting');
     lanes.set(nodeId, lane);
@@ -384,6 +393,9 @@ export function layoutProject(project) {
       if (!state.has(connection.to)) {
         if (!firstBranch) nextLane += 1;
         visit(connection.to, firstBranch ? lane : nextLane);
+      } else if (state.get(connection.to) === 'visited' && lanes.get(connection.to) === lane) {
+        nextLane += 1;
+        moveLane(connection.to, lane, nextLane);
       }
       firstBranch = false;
     }
