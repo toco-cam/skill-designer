@@ -208,6 +208,7 @@ test('decision outcomes and loop exits control executable export', async ({ page
   expect(markdown.content).toContain('exceeds 4 iterations');
   expect(markdown.content).toContain('If no outcome can be selected confidently, pause and ask a human; do not guess.');
   const mermaid = await download(page, 'Export Mermaid');
+  expect(mermaid.content).toMatch(/^flowchart TD\n/);
   expect(mermaid.content).toContain('|ready|');
   expect(mermaid.content).toContain('Retry');
 });
@@ -256,6 +257,11 @@ test('Mermaid imports require confirmation for omissions and review before savin
     await dialog.getByRole('button', { name: 'Use this draft' }).click();
     await expect(page.getByText('Review the imported Elements and paths. Changes are not saved until you finish the review.')).toBeVisible();
     await expect(step(page, 'action', 'Work')).toBeVisible();
+    const start = await step(page, 'start', 'Start').boundingBox();
+    const work = await step(page, 'action', 'Work').boundingBox();
+    const finish = await step(page, 'end', 'Finish').boundingBox();
+    expect(work.y).toBeGreaterThan(start.y);
+    expect(finish.y).toBeGreaterThan(work.y);
   }
   await importDraft();
   await page.reload();

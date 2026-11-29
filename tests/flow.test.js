@@ -323,6 +323,10 @@ describe('flow validation', () => {
 });
 
 describe('skill exports', () => {
+  it('exports a valid Flow as a top-down Mermaid flowchart', () => {
+    expect(toMermaid(createProject())).toMatch(/^flowchart TD\n/);
+  });
+
   it('includes instructions and loop limits in executable Markdown', () => {
     const project = createLoopProject();
     project.nodes.find(({ id }) => id === 'retry').details.instructions = 'Repeat the work.';
@@ -354,10 +358,69 @@ describe('skill exports', () => {
     expect(imported.project.connections.find(({ to }) => to === 'finish').label)
       .toBe('yes|go');
   });
+
+  it('preserves literal Mermaid entity text in Element and outcome labels', () => {
+    const project = createLoopProject();
+    project.nodes.find(({ id }) => id === 'retry').label = 'Literal #quot; &amp;';
+    project.connections.find(({ label }) => label === 'ready').label = 'literal #124; &amp;';
+
+    const imported = parseMermaid(toMermaid(project));
+
+    expect(imported.project.nodes.find(({ id }) => id === 'retry').label).toBe('Literal #quot; &amp;');
+    expect(imported.project.connections.find(({ to }) => to === 'finish').label).toBe('literal #124; &amp;');
+  });
+
+  it('round-trips an Action label that contains a Mermaid arrow', () => {
+    const project = createProject();
+    project.nodes.find(({ id }) => id === 'action').label = 'Input --> output';
+
+    const imported = parseMermaid(toMermaid(project));
+
+    expect(imported.unsupported).toEqual([]);
+    expect(imported.project.nodes.find(({ id }) => id === 'action').label).toBe('Input --> output');
+  });
 });
 
 describe('project import', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['TD', 'TB', 'BT', 'LR', 'RL'])(
+    'normalizes a %s Mermaid Loop and preserves ordered Decision outcomes',
+    (direction) => {
+      const source = `flowchart ${direction}
+        start([Start]) --> work[Work]
+        work --> choice{Ready?}
+        choice -->|retry| work
+        choice -->|done| finish([Finish])`;
+      const imported = parseMermaid(source);
+      const roundTrip = parseMermaid(toMermaid(imported.project));
+      const positions = Object.fromEntries(imported.project.nodes.map(({ id, position }) => [id, position]));
+
+      expect(imported.unsupported).toEqual([]);
+      expect(imported.inferenceIssues).toEqual([]);
+      expect(positions.work.y).toBeGreaterThan(positions.start.y);
+      expect(positions.choice.y).toBeGreaterThan(positions.work.y);
+      expect(positions.finish.y).toBeGreaterThan(positions.choice.y);
+      expect(roundTrip.project.nodes.find(({ id }) => id === 'work').label).toBe('Work');
+      expect(roundTrip.project.connections.map(({ from, to, label }) => ({ from, to, label })))
+        .toEqual([
+          { from: 'start', to: 'work', label: '' },
+          { from: 'work', to: 'choice', label: '' },
+          { from: 'choice', to: 'work', label: 'retry' },
+          { from: 'choice', to: 'finish', label: 'done' },
+        ]);
+      expect(roundTrip.unsupported).toEqual([]);
+      expect(roundTrip.inferenceIssues).toEqual([]);
+    },
+  );
+
+  it('reports a chained Mermaid edge instead of treating it as a node label', () => {
+    const result = parseMermaid('flowchart LR\nA[First] --> B[Second] --> C[Third]');
+
+    expect(result.unsupported).toEqual(expect.arrayContaining([
+      expect.objectContaining({ line: 2 }),
+    ]));
+  });
 
   it('preserves an existing invalid versioned draft through browser storage', () => {
     const project = createProject();

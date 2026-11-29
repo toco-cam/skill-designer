@@ -418,9 +418,9 @@ export function layoutProject(project) {
 }
 
 export function toMermaid(project) {
-  const lines = ['flowchart LR'];
+  const lines = ['flowchart TD'];
   for (const node of project.nodes) {
-    const label = node.label.replaceAll('&', '#amp;').replaceAll('"', '#quot;').replaceAll('\n', ' ');
+    const label = encodeMermaidLabel(node.label);
     if (node.type === 'decision') {
       lines.push(`  ${node.id}{"${label}"}`);
     } else if (node.type === 'action') {
@@ -431,11 +431,16 @@ export function toMermaid(project) {
   }
   for (const connection of project.connections) {
     const label = connection.label.trim()
-      ? `|${connection.label.replaceAll('|', '#124;').replaceAll('\n', ' ')}|`
+      ? `|${encodeMermaidLabel(connection.label)}|`
       : '';
     lines.push(`  ${connection.from} -->${label} ${connection.to}`);
   }
   return lines.join('\n');
+}
+
+function encodeMermaidLabel(value) {
+  const entities = { '#': '#35;', '&': '#amp;', '"': '#quot;', '|': '#124;', '\n': ' ' };
+  return value.replace(/[#&"|\n]/g, (character) => entities[character]);
 }
 
 function parseNodeToken(token) {
@@ -451,7 +456,12 @@ function parseNodeToken(token) {
 
   for (const [pattern, shape] of patterns) {
     const match = value.match(pattern);
-    if (match) return { id: match[1], label: decodeMermaidLabel(match[2] ?? match[1]), shape };
+    if (match) {
+      const label = match[2] ?? match[1];
+      const quoted = label.startsWith('"') && label.endsWith('"');
+      if (quoted ? label.slice(1, -1).includes('"') : /-->|[\[\]{}"]/.test(label)) return undefined;
+      return { id: match[1], label: decodeMermaidLabel(label), shape };
+    }
   }
   return undefined;
 }
@@ -460,12 +470,10 @@ function decodeMermaidLabel(value) {
   const label = value.startsWith('"') && value.endsWith('"')
     ? value.slice(1, -1)
     : value;
-  return label
-    .replaceAll('&quot;', '"')
-    .replaceAll('&amp;', '&')
-    .replaceAll('#quot;', '"')
-    .replaceAll('#amp;', '&')
-    .replaceAll('#124;', '|');
+  const entities = {
+    '&quot;': '"', '&amp;': '&', '#quot;': '"', '#amp;': '&', '#124;': '|', '#35;': '#',
+  };
+  return label.replace(/&(?:quot|amp);|#(?:quot|amp|124|35);/g, (entity) => entities[entity]);
 }
 
 export function parseMermaid(source) {
@@ -502,6 +510,10 @@ export function parseMermaid(source) {
       noteUnsupported(lineNumber, text, 'Only standard flowchart direction declarations are supported.');
       return;
     }
+    if (parseNodeToken(text)) {
+      registerToken(text, lineNumber);
+      return;
+    }
 
     let sourceToken;
     let targetToken;
@@ -510,7 +522,7 @@ export function parseMermaid(source) {
     if (edgeMatch) {
       [, sourceToken, label, targetToken] = edgeMatch;
     } else {
-      edgeMatch = text.match(/^(.+?)\s*--\s*([^|]+?)\s*-->\s*(.+?)\s*;?$/);
+      edgeMatch = text.match(/^(.+?)\s*--(?!\s*>)\s*([^|]+?)\s*-->\s*(.+?)\s*;?$/);
       if (edgeMatch) {
         [, sourceToken, label, targetToken] = edgeMatch;
       } else {
@@ -526,10 +538,6 @@ export function parseMermaid(source) {
       return;
     }
 
-    if (parseNodeToken(text)) {
-      registerToken(text, lineNumber);
-      return;
-    }
     noteUnsupported(lineNumber, text, 'Unsupported Mermaid flowchart syntax.');
   });
 
