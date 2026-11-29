@@ -7,6 +7,10 @@
 
 ### Notes
 
+#### Adjustments
+New glossary term element which can be an acition, a decision or a start / end element. Use shapes typical for decision tree digramms. I think Oval for start / end, diamond for decision and box for action. The diagram always is top down and autolayouted. The user should have a flow. Define start, than action or decision. if a decision allow serveral actions as results. from an action it is possible to draw a loop to an action or decision. The term connection is not needed.
+
+
 #### Idea
 Build a skill designer based on decision trees. Skill seem like easy flow logic processes with a start, action steps, decisions and loops. The logic seems pretty simple. I want to use the prover of visual diagrams to make understanding and building them easier. Mermaid seems like a good standard to visualize decission trees with lots of tooling available. For new skills it should be easible conntrolable, similar to excalidraw where you can use key strokes to control the diagramm. The details should be exist behind the steps of the decision diagram.
 
@@ -44,6 +48,8 @@ The browser suite starts a local server on port 4173 and requires Python 3.
 
 
 ### Next steps
+- [ ] Run retro
+- [x] Context in Copilot
 - [ ] Define Process
 - [x] Make skills availble
 
