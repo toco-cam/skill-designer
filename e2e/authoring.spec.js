@@ -64,6 +64,26 @@ async function chooseJson(page, content) {
   });
 }
 
+test('editor and import controls use Flow terminology', async ({ page }) => {
+  await page.goto('/');
+  async function expectEditorTerminology() {
+    await expect(page.locator('body')).not.toContainText(/\bconnections?\b/i, { useInnerText: true });
+    expect(await page.locator('body').ariaSnapshot()).not.toMatch(/\bconnections?\b/i);
+  }
+  await expectEditorTerminology();
+  await page.getByRole('button', { name: '+ Decision' }).click();
+  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await expectEditorTerminology();
+  await page.getByRole('button', { name: 'Import Mermaid' }).click();
+  await expectEditorTerminology();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Mermaid source').fill('flowchart LR\n  Start([Start]) --> Finish([Finish])');
+  await dialog.getByRole('button', { name: 'Analyze flow' }).click();
+  await expectEditorTerminology();
+  await dialog.getByRole('button', { name: 'Use this draft' }).click();
+  await expectEditorTerminology();
+});
+
 test('a new action remains editable when the flow is invalid', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '+ Action' }).click();
@@ -142,6 +162,46 @@ test('Decision outcomes can be reordered and removed with the keyboard', async (
   await expect(page.getByLabel('Outcome label 2')).toHaveCount(0);
 });
 
+test('a valid Flow shows Decision outcomes in keyboard-controlled branch order', async ({ page }) => {
+  await page.goto('/');
+  await step(page, 'action', 'Action').click();
+  await page.getByLabel('Instructions').fill('Prepare the work.');
+  await page.getByRole('button', { name: '+ Action' }).click();
+  await page.getByLabel('Step name').fill('Review');
+  await page.getByLabel('Instructions').fill('Review the work.');
+  await page.getByLabel('Next Element').selectOption({ label: 'Finish (end)' });
+  await page.getByRole('button', { name: '+ Action' }).click();
+  await page.getByLabel('Step name').fill('Publish');
+  await page.getByLabel('Instructions').fill('Publish the work.');
+  await page.getByLabel('Next Element').selectOption({ label: 'Finish (end)' });
+  await page.getByRole('button', { name: '+ Decision' }).click();
+  await page.getByLabel('Step name').fill('Ready?');
+  await page.getByLabel('Decision prompt').fill('Choose the next action.');
+  await connect(page, 'action', 'Action', 'decision', 'Ready?');
+  await connect(page, 'decision', 'Ready?', 'action', 'Review');
+  await page.getByLabel('Outcome label 1').fill('review');
+  await connect(page, 'decision', 'Ready?', 'action', 'Publish');
+  await page.getByLabel('Outcome label 2').fill('publish');
+
+  await expect(page.getByRole('button', { name: 'Export skill' })).toBeEnabled();
+  const review = step(page, 'action', 'Review');
+  const publish = step(page, 'action', 'Publish');
+  await expect(page.getByText('review', { exact: true })).toBeVisible();
+  await expect(page.getByText('publish', { exact: true })).toBeVisible();
+  expect((await review.boundingBox()).x).toBeLessThan((await publish.boundingBox()).x);
+  expect((await page.getByText('review', { exact: true }).boundingBox()).x)
+    .toBeLessThan((await page.getByText('publish', { exact: true }).boundingBox()).x);
+  await page.getByRole('button', { name: 'Move outcome 2 left' }).focus();
+  await page.keyboard.press('Enter');
+  expect((await publish.boundingBox()).x).toBeLessThan((await review.boundingBox()).x);
+  expect((await page.getByText('publish', { exact: true }).boundingBox()).x)
+    .toBeLessThan((await page.getByText('review', { exact: true }).boundingBox()).x);
+  await expect(page.getByLabel('Outcome label 1')).toHaveValue('publish');
+  const markdown = await download(page, 'Export skill');
+  expect(markdown.content).toMatch(/When "review": go to \*\*node-[\w-]+: Review\*\*/);
+  expect(markdown.content).toMatch(/When "publish": go to \*\*node-[\w-]+: Publish\*\*/);
+});
+
 test('Loop paths use separate dashed routes outside the Elements', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '+ Decision' }).click();
@@ -199,6 +259,22 @@ test('decision outcomes and loop exits control executable export', async ({ page
   await expect(page.getByText('The loop limit for "Ready?" must be a positive whole number.')).toBeVisible();
   await page.getByLabel('Loop limit').fill('4');
   await expect(page.getByRole('button', { name: 'Export skill' })).toBeEnabled();
+
+  const loop = page.locator('svg .edge-path.is-loop');
+  await expect(loop).toHaveCount(1);
+  await expect(loop).toHaveCSS('stroke-dasharray', '6px, 4px');
+  await expect(page.getByText('retry', { exact: true })).toBeVisible();
+  await expect(page.getByText('ready', { exact: true })).toBeVisible();
+  const loopBox = await loop.boundingBox();
+  const decisionBox = await step(page, 'decision', 'Ready?').boundingBox();
+  const retryBox = await step(page, 'action', 'Retry').boundingBox();
+  const finishBox = await step(page, 'end', 'Finish').boundingBox();
+  expect(loopBox.x + loopBox.width).toBeGreaterThan(Math.max(
+    decisionBox.x + decisionBox.width,
+    retryBox.x + retryBox.width,
+    finishBox.x + finishBox.width,
+  ));
+  expect(finishBox.y).toBeGreaterThan(decisionBox.y);
 
   const markdown = await download(page, 'Export skill');
   expect(markdown.name).toBe('review-flow.md');
