@@ -51,7 +51,7 @@ export function normalizeProject(value) {
     throw new Error(`Unsupported project version: ${String(value.version)}.`);
   }
   if (!Array.isArray(value.nodes) || !Array.isArray(value.connections)) {
-    throw new Error('The project must contain nodes and connections.');
+    throw new Error('The project must contain Element and path arrays.');
   }
 
   const nodes = value.nodes.map((node) => {
@@ -91,7 +91,7 @@ export function normalizeProject(value) {
       || typeof connection.from !== 'string'
       || typeof connection.to !== 'string'
     ) {
-      throw new Error('A project connection is missing a valid ID or endpoint.');
+      throw new Error('A project path is missing a valid ID or endpoint.');
     }
 
     return {
@@ -206,11 +206,11 @@ export function validateProject(project) {
 
   for (const connection of project.connections) {
     if (connectionIds.has(connection.id)) {
-      issues.push({ code: 'duplicate-connection-id', message: `Duplicate connection ID "${connection.id}".` });
+      issues.push({ code: 'duplicate-connection-id', message: 'A path has a duplicate ID.' });
     }
     connectionIds.add(connection.id);
     if (!nodeIds.has(connection.from) || !nodeIds.has(connection.to)) {
-      issues.push({ code: 'missing-endpoint', message: `Connection "${connection.id}" refers to a missing node.` });
+      issues.push({ code: 'missing-endpoint', message: 'A path refers to a missing Element.' });
     }
   }
 
@@ -237,7 +237,7 @@ export function validateProject(project) {
       issues.push({
         code: 'outgoing-count',
         nodeId: node.id,
-        message: `${node.type === 'start' ? 'Start' : 'Action'} "${node.label}" must have exactly one outgoing connection.`,
+        message: `${node.type === 'start' ? 'Start' : 'Action'} "${node.label}" must have exactly one successor.`,
       });
     }
     if (node.type === 'start' && nodeOutgoing.some((connection) => {
@@ -282,7 +282,7 @@ export function validateProject(project) {
       issues.push({
         code: 'end-outgoing',
         nodeId: node.id,
-        message: `End "${node.label}" cannot have outgoing connections.`,
+        message: `End "${node.label}" cannot have outgoing paths.`,
       });
     }
   }

@@ -1,13 +1,47 @@
 import { test, expect } from '@playwright/test';
 
+test('Elements use their semantic shapes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ Decision' }).click();
+  await expect(page.getByRole('button', { name: /start: Start/ })).toHaveCSS('border-radius', /53px|50%/);
+  await expect(page.getByRole('button', { name: /end: Finish/ })).toHaveCSS('border-radius', /53px|50%/);
+  const decision = page.getByRole('button', { name: /decision: Decision/ });
+  expect(await decision.evaluate((element) => getComputedStyle(element, '::before').clipPath)).toContain('polygon');
+  await page.keyboard.press('Tab');
+  await decision.focus();
+  await expect(decision).toHaveCSS('outline-style', 'solid');
+});
+
+test('keyboard controls change an Action successor and arrange the flow', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ Action' }).click();
+  await page.getByLabel('Step name').fill('Review');
+  await page.getByLabel('Instructions').fill('Review the result.');
+  await page.getByLabel('Next Element').selectOption({ label: 'Finish (end)' });
+  await page.getByRole('button', { name: 'start: Start. Press Enter to inspect.' }).click();
+  await page.getByLabel('Next Element').selectOption({ label: 'Review (action)' });
+  const start = await step(page, 'start', 'Start').boundingBox();
+  const review = await step(page, 'action', 'Review').boundingBox();
+  const finish = await step(page, 'end', 'Finish').boundingBox();
+  expect(start.y).toBeLessThan(review.y);
+  expect(review.y).toBeLessThan(finish.y);
+  await page.reload();
+  await step(page, 'start', 'Start').click();
+  await expect(page.getByLabel('Next Element').locator('option:checked')).toHaveText('Review (action)');
+});
+
 function step(page, type, name) {
   return page.getByRole('button', { name: `${type}: ${name}. Press Enter to inspect.` });
 }
 
 async function connect(page, fromType, fromName, toType, toName) {
   await step(page, fromType, fromName).click();
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await step(page, toType, toName).click();
+  if (fromType === 'decision') {
+    await page.getByRole('button', { name: 'Add outcome' }).click();
+    await page.getByLabel(/Outcome \d+ next Element/).last().selectOption({ label: `${toName} (${toType})` });
+  } else {
+    await page.getByLabel('Next Element').selectOption({ label: `${toName} (${toType})` });
+  }
 }
 
 async function download(page, button) {
@@ -41,28 +75,13 @@ test('a new action remains editable when the flow is invalid', async ({ page }) 
   await expect(page.getByLabel('Instructions')).toHaveValue('Prepare and check the work.');
 });
 
-test('steps can be moved, retyped, connected and deleted with their connections', async ({ page }) => {
+test('Elements can be retyped and deleted with their paths', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '+ Action' }).click();
   await page.getByLabel('Step name').fill('Work');
   await page.getByLabel('Instructions').fill('Do the work.');
   const work = step(page, 'action', 'Work');
-  await work.scrollIntoViewIfNeeded();
-  const before = await work.boundingBox();
-  await page.mouse.move(before.x + 50, before.y + 40);
-  await page.mouse.down();
-  await page.mouse.move(before.x + 110, before.y + 80, { steps: 4 });
-  await page.mouse.up();
-  const after = await work.boundingBox();
-  const canvasAfter = await page.getByLabel('Flow diagram. Use arrow keys to navigate nodes.').boundingBox();
-  expect(after.x - before.x).toBeCloseTo(60, 0);
-  expect(after.y - before.y).toBeCloseTo(40, 0);
   await page.reload();
-  await work.scrollIntoViewIfNeeded();
-  const reloaded = await work.boundingBox();
-  const canvasReloaded = await page.getByLabel('Flow diagram. Use arrow keys to navigate nodes.').boundingBox();
-  expect(reloaded.x - canvasReloaded.x).toBeCloseTo(after.x - canvasAfter.x, 0);
-  expect(reloaded.y - canvasReloaded.y).toBeCloseTo(after.y - canvasAfter.y, 0);
   await work.click();
   await expect(page.getByLabel('Instructions')).toHaveValue('Do the work.');
   await page.getByLabel('Step type').selectOption('decision');
@@ -70,17 +89,16 @@ test('steps can be moved, retyped, connected and deleted with their connections'
   await expect(step(page, 'decision', 'Work')).toBeVisible();
   await connect(page, 'start', 'Start', 'decision', 'Work');
   await connect(page, 'decision', 'Work', 'end', 'Finish');
-  await expect(page.getByRole('listitem').filter({ hasText: 'Finish' })).toBeVisible();
+  await expect(page.getByLabel('Outcome 1 next Element').locator('option:checked')).toHaveText('Finish (end)');
   await page.getByRole('button', { name: 'Delete step' }).click();
   await expect(step(page, 'decision', 'Work')).toHaveCount(0);
   await step(page, 'start', 'Start').click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'Work' })).toHaveCount(0);
+  await expect(page.getByLabel('Next Element').locator('option:checked')).toHaveText('Choose an Element');
   await step(page, 'end', 'Finish').click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'Work' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Export skill' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Export skill' })).toBeDisabled();
 });
 
-test('keyboard shortcuts author, navigate, connect, retype and remove steps', async ({ page }) => {
+test('keyboard controls author, navigate, retype and remove Elements', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Flow diagram. Use arrow keys to navigate nodes.').focus();
   await page.keyboard.press('a');
@@ -88,14 +106,64 @@ test('keyboard shortcuts author, navigate, connect, retype and remove steps', as
   await step(page, 'action', 'Action 2').focus();
   await page.keyboard.press('t');
   await expect(step(page, 'decision', 'Action 2')).toBeFocused();
-  await page.keyboard.press('c');
-  await page.keyboard.press('ArrowLeft');
-  await expect(step(page, 'end', 'Finish')).toBeFocused();
-  await page.keyboard.press('c');
-  await expect(page.getByRole('listitem').filter({ hasText: 'Finish' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Add outcome' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Outcome 1 next Element').focus();
+  await page.keyboard.press('s');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Outcome 1 next Element').locator('option:checked')).toHaveText('Start (start)');
   await step(page, 'decision', 'Action 2').focus();
   await page.keyboard.press('Delete');
   await expect(step(page, 'decision', 'Action 2')).toHaveCount(0);
+});
+
+test('Decision outcomes can be reordered and removed with the keyboard', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ Decision' }).click();
+  await connect(page, 'start', 'Start', 'decision', 'Decision 1');
+  await step(page, 'decision', 'Decision 1').click();
+  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await page.getByLabel('Outcome label 1').fill('first');
+  await page.getByLabel('Outcome 1 next Element').selectOption({ label: 'Action (action)' });
+  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await page.getByLabel('Outcome label 2').fill('second');
+  await page.getByLabel('Outcome 2 next Element').selectOption({ label: 'Finish (end)' });
+  await page.getByRole('button', { name: 'Move outcome 2 left' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Outcome label 1')).toHaveValue('second');
+  await expect(page.getByLabel('Outcome 1 next Element')).toHaveValue('finish');
+  await page.reload();
+  await step(page, 'decision', 'Decision 1').click();
+  await expect(page.getByLabel('Outcome label 1')).toHaveValue('second');
+  await page.getByRole('button', { name: 'Remove outcome 1' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Outcome label 1')).toHaveValue('first');
+  await expect(page.getByLabel('Outcome label 2')).toHaveCount(0);
+});
+
+test('Loop paths use separate dashed routes outside the Elements', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ Decision' }).click();
+  await connect(page, 'start', 'Start', 'decision', 'Decision 1');
+  await step(page, 'decision', 'Decision 1').click();
+  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await page.getByLabel('Outcome 1 next Element').selectOption({ label: 'Decision 1 (decision)' });
+  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await page.getByLabel('Outcome 2 next Element').selectOption({ label: 'Start (start)' });
+  const loops = page.locator('svg .edge-path.is-loop');
+  await expect(loops).toHaveCount(2);
+  await expect(loops.first()).toHaveCSS('stroke-dasharray', '6px, 4px');
+  const first = await loops.nth(0).boundingBox();
+  const second = await loops.nth(1).boundingBox();
+  const nodes = await page.locator('.node-card').all();
+  const rightEdge = Math.max(...await Promise.all(nodes.map(async (node) => {
+    const box = await node.boundingBox();
+    return box.x + box.width;
+  })));
+  expect(first.x + first.width).toBeGreaterThan(rightEdge);
+  expect(second.x + second.width).toBeGreaterThan(first.x + first.width);
+  expect(first.height).toBeGreaterThan(0);
 });
 
 test('decision outcomes and loop exits control executable export', async ({ page }) => {
@@ -119,14 +187,14 @@ test('decision outcomes and loop exits control executable export', async ({ page
   await connect(page, 'decision', 'Ready?', 'action', 'Retry');
   await connect(page, 'action', 'Retry', 'decision', 'Ready?');
   await step(page, 'decision', 'Ready?').click();
-  await page.getByLabel('Outcome label for connection to Retry').fill('retry');
+  await page.getByLabel('Outcome label 1').fill('retry');
   await expect(page.getByText('Every loop needs a Decision with an outcome that exits the repeated path.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export skill' })).toBeDisabled();
 
   await connect(page, 'decision', 'Ready?', 'end', 'Finish');
-  await page.getByLabel('Outcome label for connection to Finish').fill('retry');
+  await page.getByLabel('Outcome label 2').fill('retry');
   await expect(page.getByText('Every outcome from "Ready?" needs a unique, non-empty label.')).toBeVisible();
-  await page.getByLabel('Outcome label for connection to Finish').fill('ready');
+  await page.getByLabel('Outcome label 2').fill('ready');
   await page.getByLabel('Loop limit').fill('0');
   await expect(page.getByText('The loop limit for "Ready?" must be a positive whole number.')).toBeVisible();
   await page.getByLabel('Loop limit').fill('4');
@@ -186,7 +254,7 @@ test('Mermaid imports require confirmation for omissions and review before savin
     await expect(dialog.getByRole('button', { name: 'Use this draft' })).toBeDisabled();
     await dialog.getByRole('checkbox', { name: /I understand unsupported syntax/ }).check();
     await dialog.getByRole('button', { name: 'Use this draft' }).click();
-    await expect(page.getByText('Review the imported steps and connections. Changes are not saved until you finish the review.')).toBeVisible();
+    await expect(page.getByText('Review the imported Elements and paths. Changes are not saved until you finish the review.')).toBeVisible();
     await expect(step(page, 'action', 'Work')).toBeVisible();
   }
   await importDraft();

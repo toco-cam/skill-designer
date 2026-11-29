@@ -23,7 +23,6 @@
       <nav class="toolbar" aria-label="Project actions">
         <button id="new-action" class="button button-quiet" type="button" title="Add action (A)">+ Action</button>
         <button id="new-decision" class="button button-quiet" type="button" title="Add decision (D)">+ Decision</button>
-        <button id="connect-mode" class="button button-quiet" type="button" title="Connect nodes (C)">Connect</button>
         <button id="auto-layout" class="button button-quiet" type="button">Auto layout</button>
         <div class="toolbar-divider" aria-hidden="true"></div>
         <button id="import-json" class="button button-quiet" type="button">Import JSON</button>
@@ -50,7 +49,7 @@
             </div>
           </div>
           <div id="import-review-banner" class="review-banner" role="status" hidden>
-            Review the imported steps and connections. Changes are not saved until you finish the review.
+            Review the imported Elements and paths. Changes are not saved until you finish the review.
           </div>
           <div id="canvas-scroll" class="canvas-scroll">
             <div id="flow-canvas" class="flow-canvas" tabindex="0" aria-label="Flow diagram. Use arrow keys to navigate nodes.">
@@ -59,7 +58,7 @@
               <div id="empty-hint" class="empty-hint" hidden>
                 <span class="empty-icon" aria-hidden="true">+</span>
                 <strong>Your flow is ready to take shape</strong>
-                <span>Add an Action or Decision, then connect it to the path.</span>
+                <span>Add an Action or Decision, then choose its next Element.</span>
                 <button id="empty-add-action" class="button button-primary" type="button">Add an action</button>
               </div>
             </div>
@@ -70,12 +69,10 @@
               <span><kbd>Enter</kbd> inspect</span>
               <span><kbd>A</kbd> action</span>
               <span><kbd>D</kbd> decision</span>
-              <span><kbd>C</kbd> connect</span>
               <span><kbd>T</kbd> change type</span>
               <span><kbd>Del</kbd> remove</span>
-              <span><kbd>Esc</kbd> cancel</span>
             </div>
-            <p class="canvas-note">Drag any step to arrange the canvas. Layout is saved with your project.</p>
+            <p class="canvas-note">Elements are arranged automatically.</p>
           </div>
         </div>
 
@@ -109,7 +106,7 @@
           </div>
           <button class="icon-button" value="cancel" aria-label="Close dialog">×</button>
         </div>
-        <p class="modal-copy">Paste a Mermaid flowchart. The supported subset includes node declarations, common shapes, directed connections, and labeled outcomes.</p>
+        <p class="modal-copy">Paste a Mermaid flowchart. The supported subset includes node declarations, common shapes, directed paths, and labeled outcomes.</p>
         <label class="field-label" for="mermaid-source">Mermaid source</label>
         <textarea id="mermaid-source" class="code-input" rows="9" spellcheck="false" placeholder="flowchart LR&#10;  Start([Start]) --> Check{Ready?}&#10;  Check -->|yes| Done([Done])&#10;  Check -->|no| Start"></textarea>
         <div id="mermaid-report" class="import-report" aria-live="polite"></div>

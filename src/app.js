@@ -27,10 +27,8 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 
 let project;
 let selectedNodeId;
-let connectFromId;
 let importNeedsReview = false;
 let importAnalysis;
-let suppressedClickUntil = 0;
 let saveTimer;
 
 try {
@@ -39,6 +37,7 @@ try {
   project = createProject();
   setStatus(`Saved project could not be loaded: ${error.message}`);
 }
+layoutProject(project);
 
 function setStatus(message) {
   statusElement.textContent = message;
@@ -82,24 +81,32 @@ function renderConnections(maxX, maxY) {
   connectionsSvg.setAttribute('height', String(maxY));
   connectionsSvg.replaceChildren();
 
+  let loopIndex = 0;
   for (const connection of project.connections) {
     const source = getNode(connection.from);
     const target = getNode(connection.to);
     if (!source || !target) continue;
 
-    const startX = source.position.x + 214;
-    const startY = source.position.y + 53;
-    const endX = target.position.x;
-    const endY = target.position.y + 53;
+    const startX = source.position.x + 107;
+    const startY = source.position.y + 106;
+    const endX = target.position.x + 107;
+    const endY = target.position.y;
     let pathData;
-    const isLoop = endX <= source.position.x;
+    const isLoop = target.position.y <= source.position.y;
+    let labelX = (startX + endX) / 2;
+    let labelY = (startY + endY) / 2 - 7;
 
     if (isLoop) {
-      const arcY = Math.max(24, Math.min(startY, endY) - 70);
-      pathData = `M ${startX} ${startY} C ${startX + 55} ${arcY}, ${endX - 55} ${arcY}, ${endX} ${endY}`;
+      const outsideX = Math.max(...project.nodes.map((node) => node.position.x + 214)) + 40 + loopIndex * 25;
+      loopIndex += 1;
+      const sourceY = startY + 20;
+      const targetY = endY - 20;
+      pathData = `M ${startX} ${startY} V ${sourceY} H ${outsideX} V ${targetY} H ${endX} V ${endY}`;
+      labelX = outsideX;
+      labelY = (sourceY + targetY) / 2;
     } else {
-      const bend = Math.max(45, (endX - startX) / 2);
-      pathData = `M ${startX} ${startY} C ${startX + bend} ${startY}, ${endX - bend} ${endY}, ${endX} ${endY}`;
+      const bendY = (startY + endY) / 2;
+      pathData = `M ${startX} ${startY} C ${startX} ${bendY}, ${endX} ${bendY}, ${endX} ${endY}`;
     }
 
     const path = document.createElementNS(svgNamespace, 'path');
@@ -111,8 +118,8 @@ function renderConnections(maxX, maxY) {
     if (connection.label.trim()) {
       const label = document.createElementNS(svgNamespace, 'text');
       label.setAttribute('class', 'edge-label');
-      label.setAttribute('x', String((startX + endX) / 2));
-      label.setAttribute('y', String((startY + endY) / 2 - 7));
+      label.setAttribute('x', String(labelX));
+      label.setAttribute('y', String(labelY));
       label.textContent = connection.label;
       connectionsSvg.append(label);
     }
@@ -136,7 +143,7 @@ function renderConnections(maxX, maxY) {
 
 function renderCanvas() {
   const focusedNodeId = document.activeElement?.dataset?.nodeId;
-  const maxX = Math.max(700, ...project.nodes.map((node) => node.position.x + 250));
+  const maxX = Math.max(700, ...project.nodes.map((node) => node.position.x + 280 + project.connections.length * 25));
   const maxY = Math.max(470, ...project.nodes.map((node) => node.position.y + 145));
   canvas.style.width = `${maxX}px`;
   canvas.style.height = `${maxY}px`;
@@ -150,7 +157,6 @@ function renderCanvas() {
     card.style.left = `${node.position.x}px`;
     card.style.top = `${node.position.y}px`;
     card.classList.toggle('is-selected', node.id === selectedNodeId);
-    card.classList.toggle('is-connecting', node.id === connectFromId);
     card.setAttribute('aria-label', `${node.type}: ${node.label}. Press Enter to inspect.`);
 
     const topLine = htmlElement('span', 'node-topline');
@@ -166,7 +172,7 @@ function renderCanvas() {
     nodesLayer.append(card);
   }
 
-  $('#node-count').textContent = `${project.nodes.length} ${project.nodes.length === 1 ? 'step' : 'steps'}`;
+  $('#node-count').textContent = `${project.nodes.length} ${project.nodes.length === 1 ? 'Element' : 'Elements'}`;
   $('#empty-hint').hidden = project.nodes.length !== 0;
   if (focusedNodeId) {
     nodesLayer.querySelector(`[data-node-id="${CSS.escape(focusedNodeId)}"]`)?.focus({ preventScroll: true });
@@ -222,24 +228,6 @@ function renderInspector() {
       true,
     ));
 
-    const outcomes = htmlElement('div', 'outcomes');
-    outcomes.append(
-      htmlElement('p', 'outcomes-heading', 'Outcomes'),
-      htmlElement('span', 'field-hint', 'Each branch needs a distinct label. Connect a new path with the Connect control.'),
-    );
-    for (const connection of project.connections.filter((edge) => edge.from === node.id)) {
-      const row = htmlElement('label', 'outcome-row');
-      row.append(
-        textInput('Outcome label', 'outcome', connection.label, {
-          placeholder: 'e.g. ready',
-          'data-connection-id': connection.id,
-          'aria-label': `Outcome label for connection to ${getNode(connection.to)?.label ?? connection.to}`,
-        }),
-        htmlElement('span', 'outcome-arrow', '→'),
-      );
-      outcomes.append(row);
-    }
-    fields.append(outcomes);
     fields.append(textField(
       'Loop limit',
       'loopLimit',
@@ -253,20 +241,46 @@ function renderInspector() {
     ));
   }
 
-  const connected = project.connections.filter((edge) => edge.from === node.id || edge.to === node.id);
-  if (connected.length) {
-    const list = htmlElement('ul', 'connected-list');
-    for (const edge of connected) {
-      const isOutgoing = edge.from === node.id;
-      const other = getNode(isOutgoing ? edge.to : edge.from);
-      const row = htmlElement('li');
-      row.append(
-        htmlElement('span', '', isOutgoing ? (edge.label || 'Next') : 'From'),
-        htmlElement('strong', '', other?.label ?? 'Missing step'),
-      );
-      list.append(row);
+  const outgoing = project.connections.filter((edge) => edge.from === node.id);
+  if (node.type === 'start' || node.type === 'action') {
+    fields.append(targetField('Next Element', outgoing[0]));
+    for (const edge of outgoing.slice(1)) {
+      const extra = htmlElement('div', 'outcomes');
+      extra.append(targetField('Additional path', edge), pathButton('Remove path', 'remove', edge.id));
+      fields.append(extra);
     }
-    fields.append(list);
+  } else if (node.type === 'decision') {
+    const outcomes = htmlElement('div', 'outcomes');
+    outcomes.append(htmlElement('p', 'outcomes-heading', 'Decision outcomes'));
+    outgoing.forEach((edge, index) => {
+      const row = htmlElement('div', 'outcomes');
+      row.append(
+        textField(`Outcome label ${index + 1}`, 'outcome', edge.label, {
+          'data-connection-id': edge.id,
+        }),
+        targetField(`Outcome ${index + 1} next Element`, edge),
+      );
+      const controls = htmlElement('div', 'outcome-controls');
+      const up = pathButton(`Move outcome ${index + 1} left`, 'up', edge.id);
+      const down = pathButton(`Move outcome ${index + 1} right`, 'down', edge.id);
+      up.disabled = index === 0;
+      down.disabled = index === outgoing.length - 1;
+      controls.append(up, down, pathButton(`Remove outcome ${index + 1}`, 'remove', edge.id));
+      row.append(controls);
+      outcomes.append(row);
+    });
+    const add = htmlElement('button', 'button', 'Add outcome');
+    add.type = 'button';
+    add.dataset.addOutcome = node.id;
+    outcomes.append(add);
+    fields.append(outcomes);
+  } else if (outgoing.length) {
+    const paths = htmlElement('div', 'outcomes');
+    paths.append(htmlElement('p', 'outcomes-heading', 'End cannot have outgoing paths.'));
+    outgoing.forEach((edge) => {
+      paths.append(targetField('Outgoing path', edge), pathButton('Remove path', 'remove', edge.id));
+    });
+    fields.append(paths);
   }
 
   inspector.append(fields);
@@ -277,6 +291,41 @@ function renderInspector() {
   deleteButton.dataset.deleteNode = node.id;
   footer.append(deleteButton);
   inspector.append(footer);
+}
+
+function targetField(labelText, edge) {
+  const label = htmlElement('label', 'field-label');
+  label.append(htmlElement('span', '', labelText));
+  const select = document.createElement('select');
+  select.dataset.field = 'target';
+  if (edge) select.dataset.connectionId = edge.id;
+  const empty = document.createElement('option');
+  empty.value = '';
+  empty.textContent = 'Choose an Element';
+  select.append(empty);
+  if (edge?.to && !getNode(edge.to)) {
+    const missing = document.createElement('option');
+    missing.value = edge.to;
+    missing.textContent = `Missing Element (${edge.to})`;
+    select.append(missing);
+  }
+  for (const candidate of project.nodes) {
+    const option = document.createElement('option');
+    option.value = candidate.id;
+    option.textContent = `${candidate.label} (${candidate.type})`;
+    select.append(option);
+  }
+  select.value = edge?.to ?? '';
+  label.append(select);
+  return label;
+}
+
+function pathButton(label, action, id) {
+  const button = htmlElement('button', 'button', label);
+  button.type = 'button';
+  button.dataset.pathAction = action;
+  button.dataset.connectionId = id;
+  return button;
 }
 
 function textInput(label, key, value, attributes = {}) {
@@ -381,7 +430,7 @@ function addNode(type) {
   );
   project.nodes.push(node);
   selectedNodeId = node.id;
-  connectFromId = undefined;
+  layoutProject(project);
   persistProject();
   render({ focusNodeId: node.id });
   $('#inspector-title')?.focus({ preventScroll: true });
@@ -393,30 +442,9 @@ function deleteNode(nodeId) {
     (connection) => connection.from !== nodeId && connection.to !== nodeId,
   );
   if (selectedNodeId === nodeId) selectedNodeId = undefined;
-  if (connectFromId === nodeId) connectFromId = undefined;
+  layoutProject(project);
   persistProject();
   render();
-}
-
-function startConnectMode() {
-  if (!getNode(selectedNodeId)) {
-    setStatus('Select a starting step before connecting.');
-    return;
-  }
-  connectFromId = selectedNodeId;
-  render();
-  setStatus('Choose a target step on the canvas.');
-}
-
-function connectTo(nodeId) {
-  if (!connectFromId) return;
-  const sourceId = connectFromId;
-  project.connections.push(createConnection(sourceId, nodeId));
-  connectFromId = undefined;
-  selectedNodeId = sourceId;
-  persistProject();
-  render({ focusNodeId: nodeId });
-  setStatus('Connection added. Edit its outcome label in the decision inspector.');
 }
 
 function deleteSelectedNode() {
@@ -466,22 +494,9 @@ function handleKeyboard(event) {
     || target instanceof HTMLSelectElement
     || target.isContentEditable;
   if (isEditing) {
-    if (event.key === 'Escape' && connectFromId) {
-      event.preventDefault();
-      connectFromId = undefined;
-      render();
-      setStatus('Connection cancelled.');
-    }
     return;
   }
-
-  if (event.key === 'Escape' && connectFromId) {
-    event.preventDefault();
-    connectFromId = undefined;
-    render();
-    setStatus('Connection cancelled.');
-    return;
-  }
+  if (!canvas.contains(target)) return;
 
   if (event.key.startsWith('Arrow') && selectedNodeId) {
     const next = directionalNeighbor(selectedNodeId, event.key);
@@ -499,14 +514,12 @@ function handleKeyboard(event) {
   } else if (event.key.toLowerCase() === 'd') {
     event.preventDefault();
     addNode('decision');
-  } else if (event.key.toLowerCase() === 'c') {
-    event.preventDefault();
-    connectFromId ? connectTo(getNode(selectedNodeId)?.id) : startConnectMode();
   } else if (event.key.toLowerCase() === 't' && selectedNodeId) {
     event.preventDefault();
     const node = getNode(selectedNodeId);
     const cycle = ['action', 'decision', 'start', 'end'];
     node.type = cycle[(cycle.indexOf(node.type) + 1) % cycle.length];
+    layoutProject(project);
     persistProject();
     render({ focusNodeId: node.id });
   } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedNodeId) {
@@ -542,7 +555,7 @@ function safeFilename(name) {
 function handleInspectorInput(event) {
   const field = event.target.dataset.field;
   const node = getNode(selectedNodeId);
-  if (!field || !node) return;
+  if (!field || !node || field === 'target' || field === 'type') return;
 
   if (field === 'outcome') {
     const connection = project.connections.find((edge) => edge.id === event.target.dataset.connectionId);
@@ -559,8 +572,6 @@ function handleInspectorInput(event) {
 $('#new-action').addEventListener('click', () => addNode('action'));
 $('#new-decision').addEventListener('click', () => addNode('decision'));
 $('#empty-add-action').addEventListener('click', () => addNode('action'));
-$('#connect-mode').addEventListener('click', startConnectMode);
-
 $('#auto-layout').addEventListener('click', () => {
   layoutProject(project);
   persistProject();
@@ -601,8 +612,8 @@ $('#json-file').addEventListener('change', async (event) => {
     );
     if (!accepted) return;
     project = imported;
+    layoutProject(project);
     selectedNodeId = undefined;
-    connectFromId = undefined;
     importNeedsReview = false;
     $('#project-name').value = project.name;
     persistProject();
@@ -632,7 +643,7 @@ $('#analyze-mermaid').addEventListener('click', () => {
   const summary = htmlElement(
     'p',
     'report-summary',
-    `${importAnalysis.project.nodes.length} nodes and ${importAnalysis.project.connections.length} connections recognized.`,
+    `${importAnalysis.project.nodes.length} Elements and ${importAnalysis.project.connections.length} paths recognized.`,
   );
   report.append(summary);
 
@@ -665,8 +676,8 @@ $('#use-mermaid').addEventListener('click', () => {
   if (importAnalysis.unsupported.length && !$('#mermaid-confirm').checked) return;
 
   project = importAnalysis.project;
+  layoutProject(project);
   selectedNodeId = undefined;
-  connectFromId = undefined;
   importNeedsReview = true;
   $('#project-name').value = project.name;
   mermaidDialog.close();
@@ -682,78 +693,79 @@ $('#save-import').addEventListener('click', () => {
 });
 
 nodesLayer.addEventListener('click', (event) => {
-  if (Date.now() < suppressedClickUntil) return;
   const card = event.target.closest('.node-card');
   if (!card) return;
   const nodeId = card.dataset.nodeId;
-
-  if (connectFromId) {
-    connectTo(nodeId);
-    return;
-  }
   selectedNodeId = nodeId;
   render();
   $('#inspector-title')?.focus({ preventScroll: true });
 });
 
-nodesLayer.addEventListener('pointerdown', (event) => {
-  const card = event.target.closest('.node-card');
-  if (!card || event.button !== 0) return;
-  const node = getNode(card.dataset.nodeId);
-  if (!node) return;
-  const start = {
-    clientX: event.clientX,
-    clientY: event.clientY,
-    x: node.position.x,
-    y: node.position.y,
-    moved: false,
-  };
-  card.setPointerCapture(event.pointerId);
-  card.classList.add('is-dragging');
-  const move = (moveEvent) => {
-    const dx = moveEvent.clientX - start.clientX;
-    const dy = moveEvent.clientY - start.clientY;
-    if (Math.abs(dx) + Math.abs(dy) > 4) start.moved = true;
-    if (!start.moved) return;
-    node.position = { x: Math.max(20, start.x + dx), y: Math.max(20, start.y + dy) };
-    card.style.left = `${node.position.x}px`;
-    card.style.top = `${node.position.y}px`;
-    const maxX = Math.max(700, ...project.nodes.map((item) => item.position.x + 250));
-    const maxY = Math.max(470, ...project.nodes.map((item) => item.position.y + 145));
-    canvas.style.width = `${maxX}px`;
-    canvas.style.height = `${maxY}px`;
-    renderConnections(maxX, maxY);
-  };
-  const end = () => {
-    card.classList.remove('is-dragging');
-    card.removeEventListener('pointermove', move);
-    card.removeEventListener('pointerup', end);
-    card.removeEventListener('pointercancel', end);
-    if (start.moved) {
-      suppressedClickUntil = Date.now() + 180;
-      persistProject();
-      render();
-    }
-  };
-  card.addEventListener('pointermove', move);
-  card.addEventListener('pointerup', end, { once: true });
-  card.addEventListener('pointercancel', end, { once: true });
-});
-
 inspector.addEventListener('input', handleInspectorInput);
 inspector.addEventListener('change', (event) => {
-  if (event.target.dataset.field !== 'type') return;
   const node = getNode(selectedNodeId);
   if (!node) return;
-  updateNodeField(node, 'type', event.target.value);
+  const field = event.target.dataset.field;
+  let targetId = event.target.dataset.connectionId;
+  if (field === 'type') {
+    updateNodeField(node, field, event.target.value);
+  } else if (field === 'target') {
+    const edge = project.connections.find((item) => item.id === event.target.dataset.connectionId);
+    if (edge) {
+      if (!event.target.value && node.type !== 'decision') {
+        project.connections = project.connections.filter((item) => item !== edge);
+      } else {
+        edge.to = event.target.value;
+      }
+    } else if (event.target.value) {
+      const newEdge = createConnection(node.id, event.target.value);
+      project.connections.push(newEdge);
+      targetId = newEdge.id;
+    }
+  } else return;
+  layoutProject(project);
   persistProject();
-  render({ focusNodeId: node.id });
-  $('#inspector-title')?.focus({ preventScroll: true });
+  render();
+  if (field === 'type') $('#inspector-title')?.focus({ preventScroll: true });
+  else (inspector.querySelector(`[data-field="target"][data-connection-id="${CSS.escape(targetId ?? '')}"]`)
+    ?? inspector.querySelector('[data-field="target"]'))?.focus();
 });
 
 inspector.addEventListener('click', (event) => {
   const deleteButton = event.target.closest('[data-delete-node]');
-  if (deleteButton) deleteNode(deleteButton.dataset.deleteNode);
+  if (deleteButton) {
+    deleteNode(deleteButton.dataset.deleteNode);
+    return;
+  }
+  const add = event.target.closest('[data-add-outcome]');
+  const button = event.target.closest('[data-path-action]');
+  if (!add && !button) return;
+  if (add) {
+    project.connections.push(createConnection(add.dataset.addOutcome, ''));
+  } else {
+    const index = project.connections.findIndex((edge) => edge.id === button.dataset.connectionId);
+    if (index < 0) return;
+    if (button.dataset.pathAction === 'remove') {
+      project.connections.splice(index, 1);
+    } else {
+      const direction = button.dataset.pathAction === 'up' ? -1 : 1;
+      const source = project.connections[index].from;
+      let other = index + direction;
+      while (other >= 0 && other < project.connections.length && project.connections[other].from !== source) {
+        other += direction;
+      }
+      if (other < 0 || other >= project.connections.length) return;
+      [project.connections[index], project.connections[other]] = [project.connections[other], project.connections[index]];
+    }
+  }
+  layoutProject(project);
+  persistProject();
+  render();
+  if (add) inspector.querySelector('[data-add-outcome]')?.focus();
+  else (inspector.querySelector(`[data-path-action="${button.dataset.pathAction}"][data-connection-id="${CSS.escape(button.dataset.connectionId)}"]:not(:disabled)`)
+    ?? inspector.querySelector(`[data-field="target"][data-connection-id="${CSS.escape(button.dataset.connectionId)}"]`)
+    ?? inspector.querySelector('[data-add-outcome]')
+    ?? inspector.querySelector('[data-field="target"]'))?.focus();
 });
 
 validationList.addEventListener('click', (event) => {
