@@ -29,13 +29,17 @@ export function createConnection(from, to, label = '', id = createId('connection
 
 export function createProject() {
   const start = createNode('start', 'Start', { x: 90, y: 130 }, 'start');
-  const end = createNode('end', 'Finish', { x: 430, y: 130 }, 'finish');
+  const action = createNode('action', 'Action', { x: 430, y: 130 }, 'action');
+  const end = createNode('end', 'Finish', { x: 770, y: 130 }, 'finish');
 
   return {
     version: PROJECT_VERSION,
     name: 'Untitled skill',
-    nodes: [start, end],
-    connections: [createConnection(start.id, end.id, '', 'connection-start-finish')],
+    nodes: [start, action, end],
+    connections: [
+      createConnection(start.id, action.id, '', 'connection-start-action'),
+      createConnection(action.id, end.id, '', 'connection-action-finish'),
+    ],
   };
 }
 
@@ -222,11 +226,28 @@ export function validateProject(project) {
   const { outgoing, incoming } = createAdjacency(project.nodes, project.connections);
   for (const node of project.nodes) {
     const nodeOutgoing = outgoing.get(node.id) ?? [];
+    if (node.type === 'start' && (incoming.get(node.id) ?? []).length) {
+      issues.push({
+        code: 'start-incoming',
+        nodeId: node.id,
+        message: 'Start cannot have incoming paths.',
+      });
+    }
     if ((node.type === 'start' || node.type === 'action') && nodeOutgoing.length !== 1) {
       issues.push({
         code: 'outgoing-count',
         nodeId: node.id,
         message: `${node.type === 'start' ? 'Start' : 'Action'} "${node.label}" must have exactly one outgoing connection.`,
+      });
+    }
+    if (node.type === 'start' && nodeOutgoing.some((connection) => {
+      const target = project.nodes.find((candidate) => candidate.id === connection.to);
+      return target && target.type !== 'action' && target.type !== 'decision';
+    })) {
+      issues.push({
+        code: 'start-target',
+        nodeId: node.id,
+        message: 'Start must lead to an Action or Decision.',
       });
     }
     if (node.type === 'decision') {
@@ -290,14 +311,47 @@ export function validateProject(project) {
     }
   }
 
-  for (const component of cyclicComponents(project.nodes, outgoing)) {
+  const nodeById = new Map(project.nodes.map((node) => [node.id, node]));
+  function hasLoopWithoutExit(component) {
     const members = new Set(component);
-    const hasDecisionExit = component.some((nodeId) => {
-      const node = project.nodes.find((candidate) => candidate.id === nodeId);
-      return node?.type === 'decision'
-        && (outgoing.get(nodeId) ?? []).some((connection) => !members.has(connection.to));
-    });
-    if (!hasDecisionExit) {
+    const guaranteedExits = new Set(component.filter((nodeId) => nodeById.get(nodeId)?.type === 'decision'
+      && (outgoing.get(nodeId) ?? []).some((edge) => nodeById.has(edge.to) && !members.has(edge.to))));
+    if (guaranteedExits.size) {
+      // These Decisions have an exit from every cycle in this component.
+      const remaining = component.filter((nodeId) => !guaranteedExits.has(nodeId));
+      const remainingIds = new Set(remaining);
+      const restricted = new Map(remaining.map((nodeId) => [
+        nodeId,
+        (outgoing.get(nodeId) ?? []).filter((edge) => remainingIds.has(edge.to)),
+      ]));
+      return cyclicComponents(remaining.map((nodeId) => nodeById.get(nodeId)), restricted)
+        .some(hasLoopWithoutExit);
+    }
+
+    const order = new Map(component.map((nodeId, index) => [nodeId, index]));
+    const path = new Set();
+    function findLoopWithoutExit(current, start) {
+      path.add(current);
+      for (const connection of outgoing.get(current) ?? []) {
+        const target = connection.to;
+        if (target === start) {
+          const hasExit = [...path].some((nodeId) => nodeById.get(nodeId)?.type === 'decision'
+            && (outgoing.get(nodeId) ?? []).some((edge) => nodeById.has(edge.to) && !path.has(edge.to)));
+          if (!hasExit) return true;
+        } else if (members.has(target) && order.get(target) >= order.get(start)
+          && !path.has(target) && findLoopWithoutExit(target, start)) {
+          return true;
+        }
+      }
+      path.delete(current);
+      return false;
+    }
+
+    return component.some((nodeId) => findLoopWithoutExit(nodeId, nodeId));
+  }
+
+  for (const component of cyclicComponents(project.nodes, outgoing)) {
+    if (hasLoopWithoutExit(component)) {
       issues.push({
         code: 'loop-exit',
         nodeId: component[0],

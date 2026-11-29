@@ -84,24 +84,26 @@ test('keyboard shortcuts author, navigate, connect, retype and remove steps', as
   await page.goto('/');
   await page.getByLabel('Flow diagram. Use arrow keys to navigate nodes.').focus();
   await page.keyboard.press('a');
-  await expect(page.getByLabel('Step name')).toHaveValue('Action 1');
-  await step(page, 'action', 'Action 1').focus();
+  await expect(page.getByLabel('Step name')).toHaveValue('Action 2');
+  await step(page, 'action', 'Action 2').focus();
   await page.keyboard.press('t');
-  await expect(step(page, 'decision', 'Action 1')).toBeFocused();
+  await expect(step(page, 'decision', 'Action 2')).toBeFocused();
   await page.keyboard.press('c');
   await page.keyboard.press('ArrowLeft');
   await expect(step(page, 'end', 'Finish')).toBeFocused();
   await page.keyboard.press('c');
   await expect(page.getByRole('listitem').filter({ hasText: 'Finish' })).toBeVisible();
-  await step(page, 'decision', 'Action 1').focus();
+  await step(page, 'decision', 'Action 2').focus();
   await page.keyboard.press('Delete');
-  await expect(step(page, 'decision', 'Action 1')).toHaveCount(0);
+  await expect(step(page, 'decision', 'Action 2')).toHaveCount(0);
 });
 
 test('decision outcomes and loop exits control executable export', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Skill name').fill('Review flow');
   await step(page, 'start', 'Start').click();
+  await page.getByRole('button', { name: 'Delete step' }).click();
+  await step(page, 'action', 'Action').click();
   await page.getByRole('button', { name: 'Delete step' }).click();
   await page.getByRole('button', { name: '+ Action' }).click();
   await page.getByLabel('Step name').fill('Start');
