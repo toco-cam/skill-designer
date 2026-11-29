@@ -4,6 +4,7 @@ import {
   createConnection,
   createNode,
   createProject,
+  layoutProject,
   loadProject,
   normalizeProject,
   parseMermaid,
@@ -38,6 +39,135 @@ function createLoopProject({ withExit = true } = {}) {
     connections,
   };
 }
+
+describe('automatic layout', () => {
+  it('starts a new Flow with forward successors below their predecessors', () => {
+    const project = createProject();
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+
+    expect(positions.action.y).toBeGreaterThan(positions.start.y);
+    expect(positions.finish.y).toBeGreaterThan(positions.action.y);
+  });
+
+  it('places each forward successor below its predecessor', () => {
+    const project = createProject();
+
+    layoutProject(project);
+
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+    expect(positions.action.y).toBeGreaterThan(positions.start.y);
+    expect(positions.finish.y).toBeGreaterThan(positions.action.y);
+  });
+
+  it('places a shared successor below both paths of different lengths', () => {
+    const project = createProject();
+    project.nodes[1].type = 'decision';
+    project.nodes.push(createNode('action', 'Long path', undefined, 'long'));
+    project.connections = [
+      createConnection('start', 'action'),
+      createConnection('action', 'finish', 'short'),
+      createConnection('action', 'long', 'long'),
+      createConnection('long', 'finish'),
+    ];
+
+    layoutProject(project);
+
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+    expect(positions.finish.y).toBeGreaterThan(positions.long.y);
+    expect(project.nodes.filter(({ id }) => id === 'finish')).toHaveLength(1);
+  });
+
+  it('keeps Decision outcomes in their saved left-to-right order', () => {
+    const project = createProject();
+    project.nodes[1].type = 'decision';
+    project.nodes.push(
+      createNode('action', 'Left', undefined, 'left'),
+      createNode('action', 'Left again', undefined, 'left-again'),
+      createNode('end', 'Right', undefined, 'right'),
+    );
+    project.connections = [
+      createConnection('start', 'action'),
+      createConnection('action', 'left', 'first'),
+      createConnection('action', 'right', 'second'),
+      createConnection('left', 'left-again'),
+      createConnection('left-again', 'finish'),
+    ];
+
+    layoutProject(project);
+
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+    expect(positions.left.x).toBeLessThan(positions.right.x);
+    expect(positions['left-again'].x).toBeLessThan(positions.right.x);
+  });
+
+  it('does not move the Flow when a Loop back edge is added', () => {
+    const project = createLoopProject();
+    const backEdge = project.connections.splice(2, 1)[0];
+    layoutProject(project);
+    const before = project.nodes.map(({ position }) => ({ ...position }));
+
+    project.connections.splice(2, 0, backEdge);
+    layoutProject(project);
+
+    expect(project.nodes.map(({ position }) => position)).toEqual(before);
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+    expect(positions.retry.y).toBeGreaterThan(positions.ready.y);
+    expect(positions.finish.y).toBeGreaterThan(positions.ready.y);
+  });
+
+  it('keeps a longer second Decision branch to the right of the first', () => {
+    const project = createProject();
+    project.nodes[1].type = 'decision';
+    project.nodes.push(
+      createNode('end', 'First', undefined, 'first'),
+      createNode('action', 'Second', undefined, 'second'),
+    );
+    project.connections = [
+      createConnection('start', 'action'),
+      createConnection('action', 'first', 'first'),
+      createConnection('action', 'second', 'second'),
+      createConnection('second', 'finish'),
+    ];
+
+    layoutProject(project);
+
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+    expect(positions.finish.x).toBeGreaterThan(positions.first.x);
+  });
+
+  it('repeats the same layout after text and saved position changes', () => {
+    const project = createLoopProject();
+    layoutProject(project);
+    const before = project.nodes.map(({ position }) => ({ ...position }));
+
+    project.nodes[1].label = 'A different question';
+    project.nodes[1].details.prompt = 'Different instructions';
+    project.connections[0].label = 'Different text';
+    project.nodes.forEach((node) => { node.position = { x: 9000, y: 1 }; });
+    layoutProject(project);
+
+    expect(project.nodes.map(({ position }) => position)).toEqual(before);
+  });
+
+  it('recalculates the hierarchy after an Element is inserted', () => {
+    const project = createProject();
+    layoutProject(project);
+    const previousFinishY = project.nodes.find(({ id }) => id === 'finish').position.y;
+    project.nodes.push(createNode('action', 'Added', undefined, 'added'));
+    project.connections = [
+      createConnection('start', 'action'),
+      createConnection('action', 'added'),
+      createConnection('added', 'finish'),
+    ];
+
+    layoutProject(project);
+
+    const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
+    expect(positions.added.y).toBeGreaterThan(positions.action.y);
+    expect(positions.finish.y).toBeGreaterThan(positions.added.y);
+    expect(positions.finish.y).toBeGreaterThan(previousFinishY);
+  });
+});
 
 describe('flow validation', () => {
   it('accepts the starter project', () => {

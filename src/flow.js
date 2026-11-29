@@ -28,9 +28,9 @@ export function createConnection(from, to, label = '', id = createId('connection
 }
 
 export function createProject() {
-  const start = createNode('start', 'Start', { x: 90, y: 130 }, 'start');
-  const action = createNode('action', 'Action', { x: 430, y: 130 }, 'action');
-  const end = createNode('end', 'Finish', { x: 770, y: 130 }, 'finish');
+  const start = createNode('start', 'Start', { x: 70, y: 65 }, 'start');
+  const action = createNode('action', 'Action', { x: 70, y: 240 }, 'action');
+  const end = createNode('end', 'Finish', { x: 70, y: 415 }, 'finish');
 
   return {
     version: PROJECT_VERSION,
@@ -367,42 +367,51 @@ export function layoutProject(project) {
   if (!project.nodes.length) return project;
   const { outgoing } = createAdjacency(project.nodes, project.connections);
   const start = project.nodes.find((node) => node.type === 'start') ?? project.nodes[0];
-  const depth = new Map([[start.id, 0]]);
-  const order = new Map([[start.id, 0]]);
-  const pending = [start.id];
-  let sequence = 1;
+  const state = new Map();
+  const lanes = new Map();
+  const forward = new Map(project.nodes.map((node) => [node.id, []]));
+  const incomingCount = new Map(project.nodes.map((node) => [node.id, 0]));
+  let nextLane = 0;
 
+  function visit(nodeId, lane) {
+    state.set(nodeId, 'visiting');
+    lanes.set(nodeId, lane);
+    let firstBranch = true;
+    for (const connection of outgoing.get(nodeId) ?? []) {
+      if (!forward.has(connection.to) || state.get(connection.to) === 'visiting') continue;
+      forward.get(nodeId).push(connection.to);
+      incomingCount.set(connection.to, incomingCount.get(connection.to) + 1);
+      if (!state.has(connection.to)) {
+        if (!firstBranch) nextLane += 1;
+        visit(connection.to, firstBranch ? lane : nextLane);
+      }
+      firstBranch = false;
+    }
+    state.set(nodeId, 'visited');
+  }
+
+  visit(start.id, nextLane);
+  for (const node of project.nodes) {
+    if (!state.has(node.id)) {
+      nextLane += 1;
+      visit(node.id, nextLane);
+    }
+  }
+
+  const depth = new Map(project.nodes.map((node) => [node.id, 0]));
+  const pending = project.nodes.filter((node) => incomingCount.get(node.id) === 0)
+    .map((node) => node.id);
   while (pending.length) {
     const nodeId = pending.shift();
-    for (const connection of outgoing.get(nodeId) ?? []) {
-      if (depth.has(connection.to)) continue;
-      depth.set(connection.to, depth.get(nodeId) + 1);
-      order.set(connection.to, sequence);
-      sequence += 1;
-      pending.push(connection.to);
+    for (const target of forward.get(nodeId)) {
+      depth.set(target, Math.max(depth.get(target), depth.get(nodeId) + 1));
+      incomingCount.set(target, incomingCount.get(target) - 1);
+      if (incomingCount.get(target) === 0) pending.push(target);
     }
   }
 
-  const maxDepth = Math.max(0, ...depth.values());
   for (const node of project.nodes) {
-    if (!depth.has(node.id)) {
-      depth.set(node.id, maxDepth + 1);
-      order.set(node.id, sequence);
-      sequence += 1;
-    }
-  }
-
-  const rowsByDepth = new Map();
-  for (const node of project.nodes) {
-    const x = depth.get(node.id);
-    if (!rowsByDepth.has(x)) rowsByDepth.set(x, []);
-    rowsByDepth.get(x).push(node);
-  }
-  for (const [x, nodes] of rowsByDepth) {
-    nodes.sort((left, right) => order.get(left.id) - order.get(right.id));
-    nodes.forEach((node, row) => {
-      node.position = { x: 70 + x * 300, y: 65 + row * 175 };
-    });
+    node.position = { x: 70 + lanes.get(node.id) * 300, y: 65 + depth.get(node.id) * 175 };
   }
 
   return project;
