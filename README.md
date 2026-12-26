@@ -1,27 +1,60 @@
 # Skill designer
-## Product
 
-### Next steps
-- [ ] Vision / Mision / Strategie
-- [ ] Research
+A keyboard-first modeler for skills: processes that guide an AI agent through actions and decisions. You build a skill as a decision tree, and you get Mermaid code and an Obsidian note from it.
 
-### Notes
+**Open the designer:** https://toco-cam.github.io/skill-designer/
 
-#### Adjustment
-Redo the modelling logic. A new skill is always started with a start element (Oval/circel) it can not be removed, only renamed. from the the user can add actions or decisions. all new elements are automatically connected. 
+## Idea
 
+A skill is a simple flow: a start, action steps and decisions. A visual diagram makes a skill easier to understand and to build. Mermaid is a good standard for decision trees, with a lot of tools that can show it. Like in Excalidraw, you control the diagram with keys. The details of each step are kept behind the steps of the diagram.
 
-#### Adjustments
-New glossary term element which can be an acition, a decision or a start / end element. Use shapes typical for decision tree digramms. I think Oval for start / end, diamond for decision and box for action. The diagram always is top down and autolayouted. The user should have a flow. Define start, than action or decision. if a decision allow serveral actions as results. The term connection is not needed.
+## Features
 
+### Diagram
 
-#### Idea
-Build a skill designer based on decision trees. Skill seem like easy flow logic processes with a start, action steps and decisions. The logic seems pretty simple. I want to use the prover of visual diagrams to make understanding and building them easier. Mermaid seems like a good standard to visualize decission trees with lots of tooling available. For new skills it should be easible conntrolable, similar to excalidraw where you can use key strokes to control the diagramm. The details should be exist behind the steps of the decision diagram.
+- A new diagram has one **Start** element. You cannot delete Start, but you can rename it.
+- There are three more element types: **action** (box), **decision** (hexagon) and **end** (circle with a thick border).
+- The diagram is a tree. Each element has one previous element. An action has one next step, a decision has one or more options, and an end has no next step.
+- The layout is automatic, top down and left aligned.
+- You can add a caption to each line, for example "yes" or "no" after a decision.
+- The colors follow the light or dark mode of the operating system.
 
+### Keys
 
-## Run the designer
+| Key | Action |
+|-----|--------|
+| `↓` | Go to the next step, or add one |
+| `←` `→` | Go to the next option, or add one. The parent becomes a decision |
+| `↑` | Go back to the previous step |
+| `Enter` | Edit the name. `Enter` or `Esc` saves it |
+| `Tab` | Edit the caption of the line into the element. A click on a line does the same |
+| `T` | Change the type: action, decision, end |
+| `Del` | Delete the element. Its next steps move up |
+| `⌘I` | Insert a new action below the element |
+| `⌘X` `⌘C` `⌘V` | Cut, copy, paste the element and all elements below it |
+| `⌘Z` | Undo |
 
-The designer is a static page with no build step. It uses JavaScript modules, so it needs a local server. For one file that opens without a server, see [Release](#release). From the repository root, run:
+The **Shortcuts** button in the top bar shows this list. When a key cannot do its action, a hint in the top bar tells you why. The **New diagram** button starts again with only Start. `⌘Z` brings the old diagram back.
+
+### Links to headings
+
+An element name that starts with `#`, for example `#Check input`, is a link to the heading "Check input" in the same Obsidian note. The Mermaid code gives the element the `internal-link` class, and Obsidian opens the heading on a click.
+
+### Sidebars
+
+Both sidebars are on the right. They are closed at the start. A click on a sidebar opens or closes it.
+
+- **Mermaid + Markdown**: the whole Obsidian note as one file. The file has the Mermaid code block, then one heading per link element, in flow order. Each heading has a field for the details of that step. **Copy for Obsidian** copies the whole file.
+- **Mermaid**: the diagram as Mermaid code. You can edit the code, and the diagram follows. An error message shows when the code is not valid. **Copy for Obsidian** copies only the Mermaid code block.
+
+### Limits
+
+- The diagram is not saved. A reload of the page starts a new diagram. To keep a diagram, copy it to Obsidian.
+- Paths cannot join, and loops are not possible.
+
+## Run locally
+
+The page uses JavaScript modules, so it needs a local server. From the repository root, run:
 
 ```bash
 python3 -m http.server 8000
@@ -29,36 +62,16 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000` in a browser.
 
-### Keys
-
-| Key | Action |
-|-----|--------|
-| `↓` | Go to the next step, or add one |
-| `←` `→` | Go to the next option, or add one (the parent becomes a decision) |
-| `↑` | Go back to the previous step |
-| `Enter` | Edit the name. `Enter` or `Esc` saves it |
-| `Tab` | Edit the caption of the line into the element. Click a line to do the same |
-| `T` | Change the type: action, decision, end |
-| `Del` | Delete the element. Its next steps move up |
-| `⌘I` | Insert a new action below the element |
-| `⌘X` `⌘C` `⌘V` | Cut, copy, paste the element and all elements below it |
-| `⌘Z` | Undo |
-
-An element name that starts with `#`, for example `#Check input`, is a link to the heading "Check input" in the same Obsidian note. The Mermaid code then gives the element the `internal-link` class, and Obsidian opens the heading on a click.
-
-The **Mermaid + Markdown** sidebar shows the whole note as one file: the Mermaid code block, then one heading per link element, in flow order. A link name such as `#Check input` gives the heading `## Check input`, with a field for the details of that step. **Copy for Obsidian** copies the whole file.
-
-The **Mermaid** sidebar on the right shows the diagram as Mermaid code. You can edit the code, and the diagram follows. **Copy for Obsidian** copies the code as a Mermaid code block.
-
-### Code
+## Code
 
 | File | Content |
 |------|---------|
 | `index.html` | The page |
-| `src/model.js` | The diagram model, the layout, and the Mermaid export and import |
+| `src/model.js` | The diagram model, the layout, the Mermaid export and import, and the Markdown note |
 | `src/history.js` | Undo |
-| `src/view.js` | Rendering and keyboard handling |
+| `src/view.js` | Rendering, keys, sidebars and buttons |
 | `src/styles.css` | Styles, with a dark mode that follows the OS |
+| `scripts/build.js` | Release build: one self-contained HTML file |
 
 ## Test
 
@@ -80,4 +93,14 @@ The browser tests start a local server on port 4173 and need Python 3.
 
 ## Release
 
-A release is one self-contained file, `skill-designer.html`, attached to a [GitHub release](https://github.com/toco-cam/skill-designer/releases). Run `npm run build` to make it locally in `dist/`. See [docs/release.md](docs/release.md) for the full process.
+`npm run build` makes one self-contained file, `dist/skill-designer.html`. It opens from the file system with no server.
+
+- Each push to `main` publishes the file on [GitHub Pages](https://toco-cam.github.io/skill-designer/).
+- A version tag `vX.Y.Z` attaches the file to a [GitHub release](https://github.com/toco-cam/skill-designer/releases).
+
+See [docs/release.md](docs/release.md) for the full process.
+
+## Next steps
+
+- [ ] Vision, mission and strategy
+- [ ] Research
