@@ -1,13 +1,16 @@
 {
   "name": "skill-designer",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "vitest run tests",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "build": "node scripts/build.js"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
+    "esbuild": "0.28.2",
     "vitest": "3.2.4"
   }
 }

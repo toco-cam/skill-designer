@@ -11,7 +11,7 @@ A reusable description of a process, written to guide an AI agent through action
 The AI agent that follows a skill's actions and decisions.
 
 **Flow**:
-The path through a skill's elements, including branches and repetitions.
+The path through a skill's elements, including branches. A flow is a tree: each element has one previous element, and paths do not join or repeat.
 
 **Element**:
 A building block in a flow. An element is a Start, Action, Decision, or End.
@@ -30,6 +30,3 @@ A possible result of a Decision, identified by a non-empty label unique to that 
 
 **End**:
 A terminal element where a flow path finishes.
-
-**Loop**:
-Repeated execution of one or more elements, initiated by an Action or Decision and returning to an Action or Decision. A loop includes a Decision outcome that exits the repetition.
