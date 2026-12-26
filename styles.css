@@ -364,6 +364,17 @@ main {
   padding-inline: 25px;
 }
 
+/* Same colors as the startEl and endEl classes in the Mermaid export. */
+.node-card[data-type="start"] {
+  background: #d1fadf;
+  border-color: #039855;
+}
+
+.node-card[data-type="end"] {
+  background: #e4e7ec;
+  border-color: #475467;
+}
+
 .node-card[data-type="decision"] {
   isolation: isolate;
   align-items: center;
@@ -799,7 +810,7 @@ kbd {
   margin-top: 15px;
   padding: 17px 20px;
   background: #fff;
-  border: 1px solid #e8d5d2;
+  border: 1px solid #ecdcbf;
   border-radius: 12px;
   box-shadow: 0 4px 16px rgb(22 49 59 / 4%);
 }
@@ -813,17 +824,17 @@ kbd {
 
 .validation-heading .eyebrow {
   margin-bottom: 5px;
-  color: var(--rose-ink);
+  color: var(--amber-ink);
 }
 
 .validation-heading h2 {
   margin: 0;
-  color: #613a36;
+  color: var(--ink);
   font-size: 14px;
 }
 
 .validation-count {
-  color: #88524b;
+  color: var(--amber-ink);
   font-size: 11px;
   font-weight: 700;
 }
@@ -841,7 +852,7 @@ kbd {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: #795752;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.45;
 }
@@ -851,7 +862,7 @@ kbd {
   height: 6px;
   flex: 0 0 auto;
   margin-top: 4px;
-  background: #c36c60;
+  background: var(--amber-ink);
   border-radius: 50%;
   content: "";
 }

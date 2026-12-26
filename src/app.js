@@ -1,8 +1,8 @@
 import {
   buildMarkdown,
   createConnection,
-  createNode,
   createProject,
+  insertElementAfter,
   downloadText,
   layoutProject,
   loadProject,
@@ -277,10 +277,10 @@ function renderInspector() {
 
   const outgoing = project.connections.filter((edge) => edge.from === node.id);
   if (node.type === 'start' || node.type === 'action') {
-    fields.append(targetField('Next Element', outgoing[0]));
+    fields.append(targetField('Next Element', outgoing[0], node));
     for (const edge of outgoing.slice(1)) {
       const extra = htmlElement('div', 'outcomes');
-      extra.append(targetField('Additional path', edge), pathButton('Remove path', 'remove', edge.id));
+      extra.append(targetField('Additional path', edge, node), pathButton('Remove path', 'remove', edge.id));
       fields.append(extra);
     }
   } else if (node.type === 'decision') {
@@ -292,7 +292,7 @@ function renderInspector() {
         textField(`Outcome label ${index + 1}`, 'outcome', edge.label, {
           'data-connection-id': edge.id,
         }),
-        targetField(`Outcome ${index + 1} next Element`, edge),
+        targetField(`Outcome ${index + 1} next Element`, edge, node),
       );
       const controls = htmlElement('div', 'outcome-controls');
       const up = pathButton(`Move outcome ${index + 1} left`, 'up', edge.id);
@@ -312,22 +312,24 @@ function renderInspector() {
     const paths = htmlElement('div', 'outcomes');
     paths.append(htmlElement('p', 'outcomes-heading', 'End cannot have outgoing paths.'));
     outgoing.forEach((edge) => {
-      paths.append(targetField('Outgoing path', edge), pathButton('Remove path', 'remove', edge.id));
+      paths.append(targetField('Outgoing path', edge, node), pathButton('Remove path', 'remove', edge.id));
     });
     fields.append(paths);
   }
 
   inspector.append(fields);
   const footer = htmlElement('div', 'inspector-footer');
-  footer.append(selectField(node.type, true));
-  const deleteButton = htmlElement('button', 'button delete-button', 'Delete step');
-  deleteButton.type = 'button';
-  deleteButton.dataset.deleteNode = node.id;
-  footer.append(deleteButton);
-  inspector.append(footer);
+  if (node.type !== 'start') {
+    footer.append(selectField(node.type, true));
+    const deleteButton = htmlElement('button', 'button delete-button', 'Delete step');
+    deleteButton.type = 'button';
+    deleteButton.dataset.deleteNode = node.id;
+    footer.append(deleteButton);
+    inspector.append(footer);
+  }
 }
 
-function targetField(labelText, edge) {
+function targetField(labelText, edge, source) {
   const label = htmlElement('label', 'field-label');
   label.append(htmlElement('span', '', labelText));
   const select = document.createElement('select');
@@ -343,7 +345,10 @@ function targetField(labelText, edge) {
     missing.textContent = `Missing Element (${edge.to})`;
     select.append(missing);
   }
-  for (const candidate of project.nodes) {
+  // Keep a current target that breaks a rule, so that the user can see it and change it.
+  const candidates = project.nodes.filter((candidate) => candidate.id === edge?.to
+    || (candidate.type !== 'start' && !(source.type === 'start' && candidate.type === 'end')));
+  for (const candidate of candidates) {
     const option = document.createElement('option');
     option.value = candidate.id;
     option.textContent = `${candidate.label} (${candidate.type})`;
@@ -404,7 +409,7 @@ function selectField(selectedType, compact = false) {
   const select = document.createElement('select');
   select.dataset.field = 'type';
   select.className = compact ? 'type-select' : '';
-  for (const type of ['start', 'action', 'decision', 'end']) {
+  for (const type of ['action', 'decision', 'end']) {
     const option = document.createElement('option');
     option.value = type;
     option.textContent = type[0].toUpperCase() + type.slice(1);
@@ -419,7 +424,7 @@ function renderValidation() {
   const issues = validateProject(project);
   validationPanel.hidden = issues.length === 0;
   validationList.replaceChildren();
-  $('#validation-count').textContent = `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}`;
+  $('#validation-count').textContent = `${issues.length} ${issues.length === 1 ? 'hint' : 'hints'}`;
   $('#export-markdown').disabled = issues.length > 0;
   for (const issue of issues) {
     const item = htmlElement('li');
@@ -455,14 +460,13 @@ function updateNodeField(node, field, value) {
 }
 
 function addNode(type) {
-  const rightmost = Math.max(70, ...project.nodes.map((node) => node.position.x));
-  const count = project.nodes.filter((node) => node.type === type).length + 1;
-  const node = createNode(
-    type,
-    `${type[0].toUpperCase()}${type.slice(1)} ${count}`,
-    { x: rightmost + 290, y: 80 + (count % 3) * 165 },
-  );
-  project.nodes.push(node);
+  let node;
+  try {
+    node = insertElementAfter(project, selectedNodeId, type);
+  } catch (error) {
+    setStatus(error.message);
+    return;
+  }
   selectedNodeId = node.id;
   layoutProject(project);
   persistProject();
@@ -471,6 +475,10 @@ function addNode(type) {
 }
 
 function deleteNode(nodeId) {
+  if (getNode(nodeId)?.type === 'start') {
+    setStatus('The Start cannot be deleted. You can rename it.');
+    return;
+  }
   project.nodes = project.nodes.filter((node) => node.id !== nodeId);
   project.connections = project.connections.filter(
     (connection) => connection.from !== nodeId && connection.to !== nodeId,
@@ -551,7 +559,8 @@ function handleKeyboard(event) {
   } else if (event.key.toLowerCase() === 't' && selectedNodeId) {
     event.preventDefault();
     const node = getNode(selectedNodeId);
-    const cycle = ['action', 'decision', 'start', 'end'];
+    if (!node || node.type === 'start') return;
+    const cycle = ['action', 'decision', 'end'];
     node.type = cycle[(cycle.indexOf(node.type) + 1) % cycle.length];
     layoutProject(project);
     persistProject();

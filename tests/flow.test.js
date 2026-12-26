@@ -4,6 +4,7 @@ import {
   createConnection,
   createNode,
   createProject,
+  insertElementAfter,
   layoutProject,
   loadProject,
   normalizeProject,
@@ -12,6 +13,21 @@ import {
   toMermaid,
   validateProject,
 } from '../src/flow.js';
+
+// Start -> Action -> Finish, the smallest valid Flow.
+function basicFlow() {
+  const project = createProject();
+  project.nodes.push(
+    createNode('action', 'Action', undefined, 'action'),
+    createNode('end', 'Finish', undefined, 'finish'),
+  );
+  project.connections.push(
+    createConnection('start', 'action', '', 'connection-start-action'),
+    createConnection('action', 'finish', '', 'connection-action-finish'),
+  );
+  layoutProject(project);
+  return project;
+}
 
 function createLoopProject({ withExit = true } = {}) {
   const start = createNode('start', 'Start', { x: 0, y: 0 }, 'start');
@@ -42,7 +58,7 @@ function createLoopProject({ withExit = true } = {}) {
 
 describe('automatic layout', () => {
   it('starts a new Flow with forward successors below their predecessors', () => {
-    const project = createProject();
+    const project = basicFlow();
     const positions = Object.fromEntries(project.nodes.map((node) => [node.id, node.position]));
 
     expect(positions.action.y).toBeGreaterThan(positions.start.y);
@@ -50,7 +66,7 @@ describe('automatic layout', () => {
   });
 
   it('places each forward successor below its predecessor', () => {
-    const project = createProject();
+    const project = basicFlow();
 
     layoutProject(project);
 
@@ -60,7 +76,7 @@ describe('automatic layout', () => {
   });
 
   it('places a shared successor below both paths of different lengths', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[1].type = 'decision';
     project.nodes.push(createNode('action', 'Long path', undefined, 'long'));
     project.connections = [
@@ -78,7 +94,7 @@ describe('automatic layout', () => {
   });
 
   it('moves a rejoining successor out of the direct branch corridor', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[1].type = 'decision';
     project.nodes.push(
       createNode('action', 'First branch', undefined, 'first-branch'),
@@ -101,7 +117,7 @@ describe('automatic layout', () => {
   });
 
   it('keeps Decision outcomes in their saved left-to-right order', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[1].type = 'decision';
     project.nodes.push(
       createNode('action', 'Left', undefined, 'left'),
@@ -139,7 +155,7 @@ describe('automatic layout', () => {
   });
 
   it('keeps a longer second Decision branch to the right of the first', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[1].type = 'decision';
     project.nodes.push(
       createNode('end', 'First', undefined, 'first'),
@@ -173,7 +189,7 @@ describe('automatic layout', () => {
   });
 
   it('recalculates the hierarchy after an Element is inserted', () => {
-    const project = createProject();
+    const project = basicFlow();
     layoutProject(project);
     const previousFinishY = project.nodes.find(({ id }) => id === 'finish').position.y;
     project.nodes.push(createNode('action', 'Added', undefined, 'added'));
@@ -193,22 +209,26 @@ describe('automatic layout', () => {
 });
 
 describe('flow validation', () => {
-  it('accepts the starter project', () => {
-    expect(validateProject(createProject())).toEqual([]);
+  it('accepts the smallest complete Flow', () => {
+    expect(validateProject(basicFlow())).toEqual([]);
   });
 
-  it('starts a new flow with an Action between Start and End', () => {
+  it('starts a new Skill with only a Start', () => {
     const project = createProject();
-    const first = project.connections.find(({ from }) => from === 'start');
-    const action = project.nodes.find(({ id }) => id === first.to);
-    const next = project.connections.find(({ from }) => from === action.id);
 
-    expect(action.type).toBe('action');
-    expect(project.nodes.find(({ id }) => id === next.to).type).toBe('end');
+    expect(project.nodes.map(({ id, type }) => [id, type])).toEqual([['start', 'start']]);
+    expect(project.connections).toEqual([]);
+  });
+
+  it('reports the missing End of a new Skill as an open point, not as a failure to load', () => {
+    const codes = validateProject(createProject()).map(({ code }) => code);
+
+    expect(codes).toContain('end-count');
+    expect(() => buildMarkdown(createProject())).toThrow('Cannot export an invalid flow');
   });
 
   it('rejects a Start that leads directly to End', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.connections[0].to = 'finish';
 
     expect(validateProject(project).map(({ code }) => code)).toContain('start-target');
@@ -223,7 +243,7 @@ describe('flow validation', () => {
   });
 
   it('requires exactly one Start and at least one End', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes = project.nodes.filter(({ type }) => type !== 'end');
     project.nodes.push(createNode('start', 'Another Start', { x: 0, y: 0 }, 'another'));
 
@@ -233,7 +253,7 @@ describe('flow validation', () => {
   });
 
   it('requires exactly one outgoing path from Start and Action', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.connections.push(createConnection('start', 'action'));
     project.connections = project.connections.filter(({ from }) => from !== 'action');
 
@@ -242,7 +262,7 @@ describe('flow validation', () => {
   });
 
   it('rejects outgoing paths from End', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.connections.push(createConnection('finish', 'action'));
 
     expect(validateProject(project).map(({ code }) => code)).toContain('end-outgoing');
@@ -283,7 +303,7 @@ describe('flow validation', () => {
   });
 
   it('accepts a Decision self-loop with an outcome that leaves it', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[1].type = 'decision';
     project.connections[1].label = 'finished';
     project.connections.push(createConnection('action', 'action', 'repeat'));
@@ -299,7 +319,7 @@ describe('flow validation', () => {
   });
 
   it('validates a branching flow whose Decisions all have exits promptly', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes = project.nodes.filter(({ type }) => type !== 'action');
     project.connections = [createConnection('start', 'decision-0')];
     for (let index = 0; index < 10; index += 1) {
@@ -316,7 +336,7 @@ describe('flow validation', () => {
   }, 1000);
 
   it('validates branching loops with a shared exit promptly', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes = project.nodes.filter(({ type }) => type !== 'action');
     project.nodes.push(createNode('decision', 'Exit', { x: 0, y: 0 }, 'exit'));
     project.connections = [
@@ -338,7 +358,7 @@ describe('flow validation', () => {
   }, 1000);
 
   it('requires a name for each step', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[0].label = ' ';
 
     expect(validateProject(project).map(({ code }) => code)).toContain('empty-label');
@@ -347,7 +367,7 @@ describe('flow validation', () => {
 
 describe('skill exports', () => {
   it('exports a valid Flow as a top-down Mermaid flowchart', () => {
-    expect(toMermaid(createProject())).toMatch(/^flowchart TD\n/);
+    expect(toMermaid(basicFlow())).toMatch(/^flowchart TD\n/);
   });
 
   it('includes instructions and loop limits in executable Markdown', () => {
@@ -394,7 +414,7 @@ describe('skill exports', () => {
   });
 
   it('round-trips an Action label that contains a Mermaid arrow', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes.find(({ id }) => id === 'action').label = 'Input --> output';
 
     const imported = parseMermaid(toMermaid(project));
@@ -446,7 +466,7 @@ describe('project import', () => {
   });
 
   it('preserves an existing invalid versioned draft through browser storage', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.connections[0].to = 'finish';
     const storage = new Map();
     vi.stubGlobal('localStorage', {
@@ -461,14 +481,14 @@ describe('project import', () => {
   });
 
   it('rejects IDs that cannot be safely represented in Mermaid', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[0].id = 'bad id';
 
     expect(() => normalizeProject(project)).toThrow('valid ID');
   });
 
   it('normalizes malformed detail fields to editable strings', () => {
-    const project = createProject();
+    const project = basicFlow();
     project.nodes[0].details = { instructions: 5, prompt: null, loopLimit: 3 };
 
     expect(normalizeProject(project).nodes[0].details).toEqual({
@@ -476,5 +496,108 @@ describe('project import', () => {
       prompt: '',
       loopLimit: '3',
     });
+  });
+});
+
+describe('authoring', () => {
+  const pathsOf = (project) => project.connections.map(({ from, to, label }) => [from, to, label]);
+  const idOf = (project, label) => project.nodes.find((node) => node.label === label).id;
+
+  it('connects a new Action after the Start of a new Skill', () => {
+    const project = createProject();
+
+    const action = insertElementAfter(project, undefined, 'action');
+
+    expect(action.label).toBe('Action 1');
+    expect(pathsOf(project)).toEqual([['start', action.id, '']]);
+  });
+
+  it('puts a new Element between the selected Action and its successor', () => {
+    const project = basicFlow();
+
+    const added = insertElementAfter(project, 'action', 'action');
+
+    expect(pathsOf(project)).toEqual(expect.arrayContaining([
+      ['start', 'action', ''],
+      ['action', added.id, ''],
+      [added.id, 'finish', ''],
+    ]));
+    expect(project.connections).toHaveLength(3);
+    expect(validateProject(project)).toEqual([]);
+  });
+
+  it('adds a new Decision outcome with a unique label when a Decision is selected', () => {
+    const project = createProject();
+    const decision = insertElementAfter(project, 'start', 'decision');
+
+    const first = insertElementAfter(project, decision.id, 'action');
+    const second = insertElementAfter(project, decision.id, 'action');
+
+    expect(pathsOf(project)).toEqual([
+      ['start', decision.id, ''],
+      [decision.id, first.id, 'Outcome 1'],
+      [decision.id, second.id, 'Outcome 2'],
+    ]);
+  });
+
+  it('gives each new Element a label that is not in use', () => {
+    const project = createProject();
+    insertElementAfter(project, 'start', 'action');
+    project.nodes.find((node) => node.label === 'Action 1').label = 'Action 2';
+
+    expect(insertElementAfter(project, idOf(project, 'Action 2'), 'action').label).toBe('Action 3');
+  });
+
+  it('does not add an Element after an End', () => {
+    const project = basicFlow();
+
+    expect(() => insertElementAfter(project, 'finish', 'action')).toThrow('An End cannot have a next Element.');
+    expect(project.nodes).toHaveLength(3);
+  });
+
+  it('adds only Actions and Decisions', () => {
+    expect(() => insertElementAfter(createProject(), 'start', 'end')).toThrow();
+    expect(() => insertElementAfter(createProject(), 'start', 'start')).toThrow();
+  });
+
+  it('builds a valid Flow from a new Skill when the last Action becomes an End', () => {
+    const project = createProject();
+    insertElementAfter(project, undefined, 'action');
+    const last = insertElementAfter(project, idOf(project, 'Action 1'), 'action');
+    last.type = 'end';
+
+    expect(validateProject(project)).toEqual([]);
+  });
+});
+
+describe('Start and End colors in Mermaid', () => {
+  it('exports a color class for the Start and for each End', () => {
+    const project = basicFlow();
+    project.nodes.push(createNode('end', 'Stopped', undefined, 'stopped'));
+
+    const lines = toMermaid(project).split('\n');
+
+    expect(lines).toContain('  classDef startEl fill:#d1fadf,stroke:#039855');
+    expect(lines).toContain('  classDef endEl fill:#e4e7ec,stroke:#475467');
+    expect(lines).toContain('  class start startEl');
+    expect(lines).toContain('  class finish,stopped endEl');
+  });
+
+  it('imports its own export without unsupported lines', () => {
+    const imported = parseMermaid(toMermaid(basicFlow()));
+
+    expect(imported.unsupported).toEqual([]);
+    expect(imported.project.nodes.map(({ id, type }) => [id, type])).toEqual([
+      ['start', 'start'], ['action', 'action'], ['finish', 'end'],
+    ]);
+  });
+
+  it('still reads a path from an Element with the ID class', () => {
+    const imported = parseMermaid('flowchart TD\n  class --> next\n  next --> done');
+
+    expect(imported.unsupported).toEqual([]);
+    expect(imported.project.connections.map(({ from, to }) => [from, to])).toEqual([
+      ['class', 'next'], ['next', 'done'],
+    ]);
   });
 });

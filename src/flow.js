@@ -28,19 +28,57 @@ export function createConnection(from, to, label = '', id = createId('connection
 }
 
 export function createProject() {
-  const start = createNode('start', 'Start', { x: 70, y: 65 }, 'start');
-  const action = createNode('action', 'Action', { x: 70, y: 240 }, 'action');
-  const end = createNode('end', 'Finish', { x: 70, y: 415 }, 'finish');
-
   return {
     version: PROJECT_VERSION,
     name: 'Untitled skill',
-    nodes: [start, action, end],
-    connections: [
-      createConnection(start.id, action.id, '', 'connection-start-action'),
-      createConnection(action.id, end.id, '', 'connection-action-finish'),
-    ],
+    nodes: [createNode('start', 'Start', { x: 70, y: 65 }, 'start')],
+    connections: [],
   };
+}
+
+export const START_COLOR_CLASS = 'startEl';
+export const END_COLOR_CLASS = 'endEl';
+
+function nextLabel(project, type) {
+  const base = `${type[0].toUpperCase()}${type.slice(1)}`;
+  const labels = new Set(project.nodes.map((node) => node.label));
+  let count = project.nodes.filter((node) => node.type === type).length + 1;
+  while (labels.has(`${base} ${count}`)) count += 1;
+  return `${base} ${count}`;
+}
+
+function nextOutcomeLabel(project, decisionId) {
+  const labels = new Set(project.connections
+    .filter((connection) => connection.from === decisionId)
+    .map((connection) => connection.label.trim().toLocaleLowerCase()));
+  let count = labels.size + 1;
+  while (labels.has(`outcome ${count}`)) count += 1;
+  return `Outcome ${count}`;
+}
+
+// Adds an Action or Decision after the anchor Element and connects it.
+// After a Start or an Action, the new Element goes between the anchor and its successor.
+// After a Decision, the new Element is the target of a new Decision outcome.
+export function insertElementAfter(project, anchorId, type) {
+  if (type !== 'action' && type !== 'decision') {
+    throw new Error('Only an Action or a Decision can be added.');
+  }
+  const anchor = project.nodes.find((node) => node.id === anchorId)
+    ?? project.nodes.find((node) => node.type === 'start');
+  if (!anchor) throw new Error('The Flow has no Start.');
+  if (anchor.type === 'end') throw new Error('An End cannot have a next Element.');
+
+  const node = createNode(type, nextLabel(project, type));
+  project.nodes.push(node);
+  if (anchor.type === 'decision') {
+    project.connections.push(createConnection(anchor.id, node.id, nextOutcomeLabel(project, anchor.id)));
+    return node;
+  }
+
+  const successor = project.connections.find((connection) => connection.from === anchor.id);
+  if (successor) successor.from = node.id;
+  project.connections.push(createConnection(anchor.id, node.id));
+  return node;
 }
 
 export function normalizeProject(value) {
@@ -447,6 +485,12 @@ export function toMermaid(project) {
       : '';
     lines.push(`  ${connection.from} -->${label} ${connection.to}`);
   }
+  const starts = project.nodes.filter((node) => node.type === 'start').map((node) => node.id);
+  const ends = project.nodes.filter((node) => node.type === 'end').map((node) => node.id);
+  lines.push(`  classDef ${START_COLOR_CLASS} fill:#d1fadf,stroke:#039855`);
+  lines.push(`  classDef ${END_COLOR_CLASS} fill:#e4e7ec,stroke:#475467`);
+  if (starts.length) lines.push(`  class ${starts.join(',')} ${START_COLOR_CLASS}`);
+  if (ends.length) lines.push(`  class ${ends.join(',')} ${END_COLOR_CLASS}`);
   return lines.join('\n');
 }
 
@@ -522,6 +566,10 @@ export function parseMermaid(source) {
       noteUnsupported(lineNumber, text, 'Only standard flowchart direction declarations are supported.');
       return;
     }
+    // Style lines only set colors. The Element types come from the Flow structure.
+    if (/^classDef\s+[A-Za-z0-9_-]+\s+[^\s>-][^>]*;?$/.test(text)
+      || /^class\s+[A-Za-z0-9_,-]+\s+[A-Za-z0-9_-]+\s*;?$/.test(text)
+      || /^style\s+[A-Za-z0-9_-]+\s+[^\s>-][^>]*;?$/.test(text)) return;
     if (parseNodeToken(text)) {
       registerToken(text, lineNumber);
       return;
