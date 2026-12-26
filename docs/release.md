@@ -44,6 +44,14 @@ Do these steps on `main`, with a clean working tree:
 
 5. Check the release on the [releases page](https://github.com/toco-cam/skill-designer/releases). Download `skill-designer.html`, open it, and do a short check.
 
+## GitHub Pages
+
+The workflow `.github/workflows/pages.yml` publishes the same file as a web page. It runs on each push to `main`, and you can also start it by hand on the Actions page. It does these steps:
+
+1. It runs the unit tests.
+2. It builds `dist/skill-designer.html`.
+3. It publishes the file as `index.html` on GitHub Pages.
+
 ## Build without a release
 
 To get the file on your computer only, run:
