@@ -3,139 +3,65 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f3f6f7">
-    <meta name="description" content="Design portable, decision-driven skills for AI agents.">
     <title>Skill Designer</title>
-    <link rel="stylesheet" href="./styles.css">
-    <script type="module" src="./src/app.js"></script>
+    <link rel="stylesheet" href="./src/styles.css">
+    <script type="module" src="./src/view.js"></script>
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="./" aria-label="Skill Designer home">
-        <span class="brand-mark" aria-hidden="true">S</span>
-        <span>Skill Designer</span>
-      </a>
-      <div class="project-name-wrap">
-        <label class="sr-only" for="project-name">Skill name</label>
-        <input id="project-name" class="project-name" value="Untitled skill" maxlength="100">
-        <span id="save-status" class="save-status" role="status" aria-live="polite"></span>
-      </div>
-      <nav class="toolbar" aria-label="Project actions">
-        <button id="new-action" class="button button-quiet" type="button" title="Add action (A)">+ Action</button>
-        <button id="new-decision" class="button button-quiet" type="button" title="Add decision (D)">+ Decision</button>
-        <button id="auto-layout" class="button button-quiet" type="button">Auto layout</button>
-        <div class="toolbar-divider" aria-hidden="true"></div>
-        <button id="import-json" class="button button-quiet" type="button">Import JSON</button>
-        <button id="import-mermaid" class="button button-quiet" type="button">Import Mermaid</button>
-        <button id="export-json" class="button button-quiet" type="button">Export JSON</button>
-        <button id="export-mermaid" class="button button-quiet" type="button">Export Mermaid</button>
-        <button id="export-markdown" class="button button-primary" type="button">Export skill</button>
-        <input id="json-file" class="sr-only" type="file" accept="application/json,.json">
-      </nav>
+      <span id="hint" class="hint" role="status" aria-live="polite"></span>
+      <button id="reset" class="button" type="button">New diagram</button>
+      <button id="open-shortcuts" class="button" type="button" aria-haspopup="dialog">Shortcuts</button>
     </header>
-
-    <main>
-      <section class="workspace" aria-label="Skill flow editor">
-        <div class="canvas-column">
-          <div class="canvas-heading">
-            <div>
-              <p class="eyebrow">FLOW CANVAS</p>
-              <h1>Shape the steps. See the logic.</h1>
-              <p class="canvas-intro">Select a step to edit its details. Follow the arrows to trace the executor's path.</p>
-            </div>
-            <div class="canvas-tools">
-              <span id="node-count" class="node-count"></span>
-              <button id="save-import" class="button button-review" type="button" hidden>Finish review &amp; save</button>
-            </div>
-          </div>
-          <div id="import-review-banner" class="review-banner" role="status" hidden>
-            Review the imported Elements and paths. Changes are not saved until you finish the review.
-          </div>
-          <div id="canvas-scroll" class="canvas-scroll">
-            <div id="flow-canvas" class="flow-canvas" tabindex="0" aria-label="Flow diagram. Use arrow keys to navigate nodes.">
-              <svg id="connections" class="connections" aria-hidden="true"></svg>
-              <div id="nodes" class="nodes"></div>
-              <div id="empty-hint" class="empty-hint" hidden>
-                <span class="empty-icon" aria-hidden="true">+</span>
-                <strong>Your flow is ready to take shape</strong>
-                <span>Add an Action or Decision, then choose its next Element.</span>
-                <button id="empty-add-action" class="button button-primary" type="button">Add an action</button>
-              </div>
-            </div>
-          </div>
-          <div class="canvas-footer">
-            <div class="keyboard-hint" aria-label="Keyboard shortcuts">
-              <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> navigate</span>
-              <span><kbd>Enter</kbd> inspect</span>
-              <span><kbd>A</kbd> action</span>
-              <span><kbd>D</kbd> decision</span>
-              <span><kbd>T</kbd> change type</span>
-              <span><kbd>Del</kbd> remove</span>
-            </div>
-            <p class="canvas-note">Elements are arranged automatically.</p>
+    <div class="workspace">
+      <main id="canvas" class="canvas" aria-label="Model">
+        <svg id="edges" class="edges" aria-hidden="true"></svg>
+        <div id="nodes"></div>
+      </main>
+      <aside id="md-panel" class="side-panel collapsed" aria-label="Mermaid + Markdown note">
+        <button id="toggle-md" class="panel-toggle" type="button" aria-controls="md-body" aria-expanded="false" aria-label="Show Mermaid + Markdown note">
+          <span class="chevron" aria-hidden="true">‹</span>
+          <span class="panel-title">Mermaid + Markdown</span>
+        </button>
+        <div id="md-body" class="panel-body" hidden>
+          <div id="md-sections" class="md-sections"></div>
+          <div class="panel-footer">
+            <button id="copy-md" class="button" type="button">Copy for Obsidian</button>
           </div>
         </div>
-
-        <aside id="inspector" class="inspector" aria-labelledby="inspector-title">
-          <div class="inspector-empty">
-            <div class="inspector-icon" aria-hidden="true">✳</div>
-            <p class="eyebrow">STEP INSPECTOR</p>
-            <h2 id="inspector-title">Details live here</h2>
-            <p>Choose a step on the canvas to edit its instructions, prompt, or outcomes.</p>
+      </aside>
+      <aside id="code-panel" class="side-panel collapsed" aria-label="Mermaid code">
+        <button id="toggle-code" class="panel-toggle" type="button" aria-controls="code-body" aria-expanded="false" aria-label="Show Mermaid code">
+          <span class="chevron" aria-hidden="true">‹</span>
+          <span class="panel-title">Mermaid</span>
+        </button>
+        <div id="code-body" class="panel-body" hidden>
+          <textarea id="mermaid" class="code" spellcheck="false" aria-label="Mermaid code"></textarea>
+          <p id="mermaid-error" class="code-error" role="status" aria-live="polite"></p>
+          <div class="panel-footer">
+            <button id="copy-obsidian" class="button" type="button">Copy for Obsidian</button>
           </div>
-        </aside>
-      </section>
-      <section id="validation" class="validation" aria-labelledby="validation-heading" hidden>
-        <div class="validation-heading">
-          <div>
-            <p class="eyebrow">FLOW CHECK</p>
-            <h2 id="validation-heading">A few things to resolve</h2>
-          </div>
-          <span id="validation-count" class="validation-count"></span>
         </div>
-        <ul id="validation-list"></ul>
-      </section>
-    </main>
-
-    <dialog id="mermaid-dialog" class="modal">
-      <form method="dialog" class="modal-shell" id="mermaid-form">
-        <div class="modal-heading">
-          <div>
-            <p class="eyebrow">MERMAID IMPORT</p>
-            <h2>Bring in a flowchart</h2>
-          </div>
-          <button class="icon-button" value="cancel" aria-label="Close dialog">×</button>
-        </div>
-        <p class="modal-copy">Paste a Mermaid flowchart. The supported subset includes node declarations, common shapes, directed paths, and labeled outcomes.</p>
-        <label class="field-label" for="mermaid-source">Mermaid source</label>
-        <textarea id="mermaid-source" class="code-input" rows="9" spellcheck="false" placeholder="flowchart LR&#10;  Start([Start]) --> Check{Ready?}&#10;  Check -->|yes| Done([Done])&#10;  Check -->|no| Start"></textarea>
-        <div id="mermaid-report" class="import-report" aria-live="polite"></div>
-        <label id="mermaid-confirm-wrap" class="confirm-row" hidden>
-          <input id="mermaid-confirm" type="checkbox">
-          <span>I understand unsupported syntax will be omitted, and I will review the imported flow before saving.</span>
-        </label>
-        <div class="modal-actions">
-          <button id="analyze-mermaid" class="button button-quiet" type="button">Analyze flow</button>
-          <button id="use-mermaid" class="button button-primary" type="button" disabled>Use this draft</button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog id="message-dialog" class="modal modal-compact">
-      <form method="dialog" class="modal-shell">
-        <div class="modal-heading">
-          <div>
-            <p class="eyebrow">PROJECT FILE</p>
-            <h2 id="message-title">Confirm action</h2>
-          </div>
-          <button class="icon-button" value="cancel" aria-label="Close dialog">×</button>
-        </div>
-        <p id="message-copy" class="modal-copy"></p>
-        <div class="modal-actions">
-          <button class="button button-quiet" value="cancel">Cancel</button>
-          <button id="message-confirm" class="button button-primary" value="confirm">Continue</button>
-        </div>
-      </form>
+      </aside>
+    </div>
+    <dialog id="shortcuts" class="shortcuts" aria-labelledby="shortcuts-title">
+      <header class="shortcuts-header">
+        <h2 id="shortcuts-title">Shortcuts</h2>
+        <button id="close-shortcuts" class="button" type="button">Close</button>
+      </header>
+      <dl>
+        <dt><kbd>↓</kbd></dt><dd>Go to the next step, or add one</dd>
+        <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Go to the next option, or add one</dd>
+        <dt><kbd>↑</kbd></dt><dd>Go back to the previous step</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Edit the name. <kbd>Enter</kbd> or <kbd>Esc</kbd> saves it</dd>
+        <dt><kbd>Tab</kbd></dt><dd>Edit the caption of the line into the element. A click on a line does the same</dd>
+        <dt><kbd>T</kbd></dt><dd>Change the type: action, decision, end</dd>
+        <dt><kbd>Del</kbd></dt><dd>Delete the element. Its next steps move up</dd>
+        <dt><kbd>⌘</kbd><kbd>I</kbd></dt><dd>Insert a new action below the element</dd>
+        <dt><kbd>⌘</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd></dt><dd>Cut, copy, paste the element and all elements below it</dd>
+        <dt><kbd>⌘</kbd><kbd>Z</kbd></dt><dd>Undo</dd>
+        <dt><kbd>#</kbd>Name</dt><dd>A name that starts with # links to that heading in the same Obsidian note</dd>
+      </dl>
     </dialog>
   </body>
 </html>
